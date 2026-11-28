@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KARY Markdown 轉檔</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #5d6778; --line: #d9dde5;
+    --accent: #1f6feb; --accent-text: #ffffff; --accent-soft: #e8f0fe;
+    --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #8a5a00; --warn-soft: #fff4d6;
+    --err: #b42318; --err-soft: #fdecea; --code-bg: #fbfbfc;
+    --radius: 10px;
+    --sans: "Microsoft JhengHei", "PingFang HK", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
+    --mono: Consolas, "SF Mono", Menlo, "Microsoft JhengHei", "PingFang HK", "Noto Sans Mono CJK TC", monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2027; --text: #e6e9ef; --muted: #9aa3b2; --line: #313844;
+      --accent: #4c8dff; --accent-text: #0b1020; --accent-soft: #1d2a40;
+      --ok: #5cc27a; --ok-soft: #14291c; --warn: #f0b849; --warn-soft: #2e2512;
+      --err: #ff7b72; --err-soft: #331a1a; --code-bg: #171a20;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 var(--sans); }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .privacy { color: var(--muted); font-size: 13px; }
+
+  .drop { position: relative; display: grid; place-items: center; gap: 4px; text-align: center; padding: 32px 16px;
+          background: var(--panel); border: 2px dashed var(--line); border-radius: var(--radius); cursor: pointer;
+          transition: border-color .15s, background .15s; }
+  .drop:hover, .drop:focus-within { border-color: var(--accent); }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop.busy { cursor: progress; opacity: .7; }
+  .drop strong { font-size: 17px; }
+  .drop .hint { color: var(--muted); font-size: 13px; }
+  .drop .pick { color: var(--accent); text-decoration: underline; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  .status { display: none; padding: 12px 14px; border-radius: var(--radius); border: 1px solid transparent; }
+  .status.show { display: block; }
+  .status.busy { background: var(--accent-soft); border-color: var(--line); }
+  .status.ok { background: var(--ok-soft); border-color: var(--ok); }
+  .status.err { background: var(--err-soft); border-color: var(--err); }
+  .status.notext { background: var(--warn-soft); border-color: var(--warn); }
+  .status .title { font-weight: 700; }
+  .status.ok .title { color: var(--ok); }
+  .status.err .title { color: var(--err); }
+  .status.notext .title { color: var(--warn); }
+  .status .detail { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-all; }
+  .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+             border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .warnings { display: none; margin: 0; padding: 10px 14px 10px 32px; background: var(--warn-soft);
+              border: 1px solid var(--warn); border-radius: var(--radius); font-size: 14px; }
+  .warnings.show { display: block; }
+  .warnings li + li { margin-top: 4px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .toolbar .name { flex: 1 1 200px; min-width: 0; font-family: var(--mono); font-size: 13px; color: var(--muted);
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible, .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  label.wrap { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  textarea { display: block; width: 100%; min-height: 55vh; margin: 0; padding: 14px; border: 0; resize: vertical;
+             background: var(--code-bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 4; white-space: pre; overflow: auto; }
+  textarea.wrap { white-space: pre-wrap; }
+  textarea:focus { outline: none; }
+  .toast { font-size: 13px; color: var(--ok); min-width: 4em; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>KARY Markdown 轉檔工具</h1>
+    <span class="privacy">本機轉換 · 檔案不會上傳 · 不需要登入</span>
+  </header>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept=".pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <strong>拖放 PDF、Word（.docx）或 Excel（.xlsx）到這裡</strong>
+    <span class="hint">或 <span class="pick">按此選擇檔案</span> · 一次一個檔案 · 上限 <span id="maxmb">50</span> MB</span>
+  </label>
+
+  <div class="status" id="status" role="status" aria-live="polite">
+    <div class="title" id="statusTitle"></div>
+    <div class="detail" id="statusDetail"></div>
+  </div>
+
+  <ul class="warnings" id="warnings" aria-label="提示"></ul>
+
+  <section class="panel" aria-label="Markdown 預覽">
+    <div class="toolbar">
+      <span class="name" id="outName">未有檔案</span>
+      <label class="wrap"><input type="checkbox" id="wrap"> 自動換行</label>
+      <span class="toast" id="toast" aria-live="polite"></span>
+      <button type="button" id="copy" disabled>複製 Markdown</button>
+      <button type="button" class="primary" id="download" disabled>下載 .md</button>
+    </div>
+    <textarea id="preview" readonly spellcheck="false" aria-label="Markdown 純文字預覽"
+              placeholder="轉換後的 Markdown 純文字會顯示在這裡。"></textarea>
+  </section>
+
+  <footer>使用 Microsoft MarkItDown 本機轉換 · 輸出 UTF-8 Markdown</footer>
+</main>
+
+<script>
+(() => {
+  const SUPPORTED = [".pdf", ".docx", ".xlsx"];
+  const LEGACY = {
+    ".doc": "舊版 Word（.doc）暫不支援，請在 Word「另存新檔」為 .docx 再轉換。",
+    ".xls": "舊版 Excel（.xls）暫不支援，請在 Excel「另存新檔」為 .xlsx 再轉換。",
+    ".xlsm": "含巨集的 Excel（.xlsm）暫不支援，請另存為 .xlsx 再轉換。",
+  };
+  let maxBytes = 50 * 1024 * 1024;
+  let current = null;   // { markdown, filename }
+  let requestId = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const drop = $("drop"), input = $("file"), status = $("status"), preview = $("preview");
+  const copyBtn = $("copy"), dlBtn = $("download"), warnList = $("warnings"), toast = $("toast");
+
+  fetch("/api/health").then(r => r.json()).then(h => {
+    if (h && h.max_mb) { maxBytes = h.max_mb * 1024 * 1024; $("maxmb").textContent = h.max_mb; }
+  }).catch(() => {});
+
+  function setStatus(kind, title, detail = "") {
+    status.className = "status show " + kind;
+    $("statusTitle").innerHTML = "";
+    if (kind === "busy") {
+      const s = document.createElement("span"); s.className = "spinner"; $("statusTitle").appendChild(s);
+    }
+    $("statusTitle").appendChild(document.createTextNode(title));
+    $("statusDetail").textContent = detail;
+  }
+
+  function setWarnings(items) {
+    warnList.innerHTML = "";
+    for (const text of items) { const li = document.createElement("li"); li.textContent = text; warnList.appendChild(li); }
+    warnList.classList.toggle("show", items.length > 0);
+  }
+
+  function clearResult() {
+    current = null;
+    preview.value = "";
+    $("outName").textContent = "未有檔案";
+    copyBtn.disabled = dlBtn.disabled = true;
+    toast.textContent = "";
+  }
+
+  function ext(name) { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); }
+
+  function describe(r) {
+    const parts = [];
+    if (r.kind === "pdf" && r.stats.pages) parts.push(`${r.stats.pages} 頁`);
+    if (r.kind === "xlsx") parts.push(`${r.stats.sheets} 個工作表：${(r.stats.sheet_names || []).join("、")}`);
+    parts.push(`${(r.stats.characters || 0).toLocaleString()} 字元`);
+    return parts.join(" · ");
+  }
+
+  async function handle(files, extraWarnings = []) {
+    if (!files || !files.length) return;
+    const file = files[0];
+    if (files.length > 1) extraWarnings.push(`一次只可轉換一個檔案，已處理第一個：${file.name}`);
+    const myId = ++requestId;
+    clearResult();
+    setWarnings([]);
+
+    const e = ext(file.name);
+    if (!SUPPORTED.includes(e)) {
+      setStatus("err", "未能轉換", LEGACY[e] || `V1 只支援 PDF、DOCX、XLSX，未支援「${e || "無副檔名"}」。`);
+      return setWarnings(extraWarnings);
+    }
+    if (file.size === 0) { setStatus("err", "未能轉換", "檔案是空的（0 bytes）。"); return setWarnings(extraWarnings); }
+    if (file.size > maxBytes) {
+      setStatus("err", "未能轉換", `檔案超過 ${Math.round(maxBytes / 1048576)} MB 上限。`);
+      return setWarnings(extraWarnings);
+    }
+
+    setStatus("busy", `轉換中：${file.name}`, "大型檔案可能需要數十秒（例如 5 萬行 Excel 約 20 秒）。");
+    drop.classList.add("busy");
+    let res, body;
+    try {
+      res = await fetch("/api/convert", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
+        body: file,
+      });
+      body = await res.json();
+    } catch (err) {
+      if (myId !== requestId) return;
+      drop.classList.remove("busy");
+      setStatus("err", "未能連接本機轉檔程式", "請確認啟動工具時開啟的黑色視窗仍在運行，然後重新整理此頁。");
+      return setWarnings(extraWarnings);
+    }
+    if (myId !== requestId) return;  // 期間已拖放另一個檔案
+    drop.classList.remove("busy");
+
+    if (!body.ok) {
+      if (body.code === "NO_TEXT") setStatus("notext", body.message, `檔案：${file.name}（沒有產生 Markdown）`);
+      else setStatus("err", "未能轉換", body.message || "未知錯誤");
+      return setWarnings(extraWarnings);
+    }
+    if (!body.markdown || !body.markdown.trim()) {
+      setStatus("err", "未能轉換", "沒有抽取到任何內容，未產生 Markdown。");
+      return setWarnings(extraWarnings);
+    }
+
+    current = { markdown: body.markdown, filename: body.output_filename };
+    preview.value = body.markdown;
+    preview.scrollTop = 0;
+    $("outName").textContent = body.output_filename;
+    copyBtn.disabled = dlBtn.disabled = false;
+    setStatus("ok", `已轉換：${file.name} → ${body.output_filename}`, describe(body));
+    setWarnings([...extraWarnings, ...(body.warnings || [])]);
+  }
+
+  // 拖放
+  let depth = 0;
+  const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+  ["dragenter", "dragover", "dragleave", "drop"].forEach(t => window.addEventListener(t, stop));  // 避免瀏覽器直接開啟檔案
+  window.addEventListener("dragenter", () => { depth++; drop.classList.add("over"); });
+  window.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) drop.classList.remove("over"); });
+  window.addEventListener("drop", (ev) => {
+    depth = 0; drop.classList.remove("over");
+    const files = ev.dataTransfer && ev.dataTransfer.files;
+    if (files && files.length) handle(Array.from(files));
+  });
+  input.addEventListener("change", () => { handle(Array.from(input.files)); input.value = ""; });
+
+  // 複製
+  copyBtn.addEventListener("click", async () => {
+    if (!current) return;
+    try {
+      await navigator.clipboard.writeText(current.markdown);
+    } catch {
+      preview.focus(); preview.select();
+      if (!document.execCommand("copy")) { toast.textContent = "複製失敗，請手動選取"; return; }
+      preview.setSelectionRange(0, 0);
+    }
+    toast.textContent = "已複製";
+    setTimeout(() => { toast.textContent = ""; }, 2000);
+  });
+
+  // 下載 UTF-8 .md
+  dlBtn.addEventListener("click", () => {
+    if (!current) return;
+    const blob = new Blob([current.markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = current.filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  $("wrap").addEventListener("change", (ev) => preview.classList.toggle("wrap", ev.target.checked));
+})();
+</script>
+</body>
+</html>
