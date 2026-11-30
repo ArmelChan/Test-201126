@@ -1,9 +1,12 @@
-"""本機伺服器測試：只聽 127.0.0.1、拒絕外來 Host/Origin、回傳格式正確。"""
+"""本機伺服器測試：預設只聽 127.0.0.1、轉換路徑限制、依賴缺失提示、日誌不含內容、可選 LAN 模式。"""
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import http.client
 import json
+import socket
 import threading
 from pathlib import Path
 from urllib.parse import quote
@@ -11,78 +14,189 @@ from urllib.parse import quote
 import pytest
 
 import app
+import md_pdf
 
 FIX = Path(__file__).parent / "fixtures"
 
 
+@contextlib.contextmanager
+def running(host="127.0.0.1", extra_hosts=None):
+    httpd = app.make_server(host, 0, extra_hosts)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield httpd
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
 @pytest.fixture(scope="module")
 def server():
-    httpd = app._bind(0)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield httpd
-    httpd.shutdown()
-    httpd.server_close()
+    with running() as httpd:
+        yield httpd
 
 
-def request(server, method, path, body=None, headers=None, host=None):
+def request(server, method, path, body=None, headers=None, host=None, connect="127.0.0.1"):
     port = server.server_address[1]
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-    h = {"Host": host or f"127.0.0.1:{port}", **(headers or {})}
-    conn.request(method, path, body=body, headers=h)
+    conn = http.client.HTTPConnection(connect, port, timeout=120)
+    conn.request(method, path, body=body, headers={"Host": host or f"localhost:{port}", **(headers or {})})
     res = conn.getresponse()
     data = res.read()
     conn.close()
     return res, data
 
 
-def convert(server, name, data=None, **kw):
+def convert(server, name, target, data=None, **kw):
     data = (FIX / name).read_bytes() if data is None else data
-    res, body = request(server, "POST", "/api/convert", data,
-                        {"X-Filename": quote(name), "Content-Type": "application/octet-stream", **kw.pop("headers", {})}, **kw)
+    headers = {"X-Filename": quote(name), "X-Target": target, "Content-Type": "application/octet-stream",
+               **kw.pop("headers", {})}
+    res, body = request(server, "POST", "/api/convert", data, headers, **kw)
     return res, json.loads(body)
 
 
-def test_binds_loopback_only(server):
-    assert server.server_address[0] == "127.0.0.1"
+def test_default_binds_loopback_only():
+    assert app.DEFAULT_PORT == 8765
+    with running() as httpd:
+        assert httpd.server_address[0] == "127.0.0.1"
 
 
-def test_index_page_has_strict_csp(server):
+def test_index_page_is_self_contained(server):
     res, body = request(server, "GET", "/")
     assert res.status == 200 and "KARY Markdown 轉檔工具".encode() in body
     csp = res.getheader("Content-Security-Policy")
-    assert "connect-src 'self'" in csp and "default-src 'none'" in csp
-    assert b"http://" not in body and b"https://" not in body  # 頁面不引用任何外部資源
+    assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "font-src 'self'" in csp
+    assert b"http://" not in body and b"https://" not in body  # 不引用任何外部資源 / CDN
+    assert "雙向轉檔不等於無損還原".encode() in body
+    res, font = request(server, "GET", "/fonts/NotoSansHK-Regular.ttf")
+    assert res.status == 200 and len(font) > 1_000_000
 
 
-def test_convert_xlsx_returns_utf8_json(server):
-    res, body = convert(server, "銷售明細_多工作表.xlsx")
-    assert res.status == 200 and res.getheader("Content-Type") == "application/json; charset=utf-8"
-    assert body["ok"] and body["output_filename"] == "銷售明細_多工作表.md"
-    assert body["markdown"].startswith("## 銷售明細")
+def test_health_lists_routes_and_capabilities(server):
+    res, body = request(server, "GET", "/api/health")
+    h = json.loads(body)
+    assert h["routes"][".md"] == ["pdf", "docx", "xlsx"] and h["routes"][".pdf"] == ["md"]
+    assert all(c["ok"] for c in h["capabilities"].values())
+
+
+@pytest.mark.parametrize("name,target", [("繁中報告.pdf", "docx"), ("門市推廣表.docx", "pdf"),
+                                         ("銷售明細_多工作表.xlsx", "pdf"), ("兩個表格.md", "md")])
+def test_only_six_routes_allowed(server, name, target):
+    res, body = convert(server, name, target)
+    assert res.status == 400 and body["code"] == "BAD_TARGET"
+
+
+def test_md_to_xlsx_over_http(server):
+    res, body = convert(server, "兩個表格.md", "xlsx")
+    assert res.status == 200 and body["ok"] and body["output_filename"] == "兩個表格.xlsx"
+    assert base64.b64decode(body["file_b64"])[:2] == b"PK"
+    assert body["stats"]["sheet_names"] == ["門市目標", "推廣員更表"]
 
 
 def test_scanned_pdf_returns_no_text(server):
-    res, body = convert(server, "掃描文件.pdf")
-    assert res.status == 422
-    assert body == {"ok": False, "code": "NO_TEXT", "message": "未偵測到可抽取文字，可能需要 OCR"}
+    res, body = convert(server, "掃描文件.pdf", "md")
+    assert res.status == 422 and body["code"] == "NO_TEXT"
+    assert "可能需要 OCR" in body["message"] and "markdown" not in body
 
 
-def test_unsupported_type(server):
-    res, body = convert(server, "舊檔.xls", b"abc")
-    assert res.status == 415 and body["code"] == "UNSUPPORTED"
+def test_md_without_table_to_xlsx_is_refused(server):
+    res, body = convert(server, "沒有表格.md", "xlsx")
+    assert res.status == 422 and body["code"] == "NO_TABLE" and "file_b64" not in body
 
 
-def test_rejects_foreign_host(server):
-    res, body = convert(server, "銷售明細_多工作表.xlsx", host="evil.example:80")
+def _post_headers_only(server, name, target, length):
+    """只送出標頭（宣稱的檔案大小），確認伺服器在讀取內容前已拒絕。"""
+    port = server.server_address[1]
+    with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
+        s.sendall((f"POST /api/convert HTTP/1.1\r\nHost: localhost:{port}\r\nX-Filename: {quote(name)}\r\n"
+                   f"X-Target: {target}\r\nContent-Length: {length}\r\n\r\n").encode())
+        raw = b""
+        while chunk := s.recv(65536):
+            raw += chunk
+    head, _, body = raw.partition(b"\r\n\r\n")
+    return int(head.split()[1]), json.loads(body)
+
+
+def test_size_limits(server):
+    status, body = _post_headers_only(server, "大.md", "pdf", app.MD_MAX + 1)
+    assert status == 413 and body["code"] == "TOO_LARGE" and "5 MB" in body["message"]
+    status, body = _post_headers_only(server, "大.pdf", "md", app.SOURCE_MAX + 1)
+    assert status == 413 and body["code"] == "TOO_LARGE" and "50 MB" in body["message"]
+
+
+def test_missing_font_is_reported_not_faked(server, monkeypatch):
+    monkeypatch.setattr(md_pdf, "FONT_FILES", {"KaryHK": Path("/nonexistent/NotoSansHK-Regular.ttf"),
+                                               "KaryHK-Bold": Path("/nonexistent/NotoSansHK-Bold.ttf")})
+    _, health = request(server, "GET", "/api/health")
+    assert json.loads(health)["capabilities"]["pdf"]["ok"] is False
+    res, body = convert(server, "兩個表格.md", "pdf")
+    assert res.status == 500 and body["code"] == "MISSING_DEPENDENCY" and "字型" in body["message"]
+    assert "file_b64" not in body
+
+
+def test_missing_pandoc_is_reported(server, monkeypatch):
+    import pypandoc
+
+    monkeypatch.setattr(pypandoc, "get_pandoc_path", lambda: (_ for _ in ()).throw(OSError("no pandoc")))
+    res, body = convert(server, "兩個表格.md", "docx")
+    assert res.status == 500 and "Pandoc" in body["message"] and "file_b64" not in body
+
+
+def test_unsupported_and_foreign_requests(server):
+    res, body = convert(server, "舊檔.xls", "md", data=b"abc")
+    assert res.status == 415
+    res, _ = convert(server, "兩個表格.md", "xlsx", host="evil.example:80")
+    assert res.status == 403
+    res, _ = convert(server, "兩個表格.md", "xlsx", headers={"Origin": "https://evil.example"})
     assert res.status == 403
 
 
-def test_rejects_foreign_origin(server):
-    res, body = convert(server, "銷售明細_多工作表.xlsx", headers={"Origin": "https://evil.example"})
-    assert res.status == 403
+def test_log_has_no_filenames_or_content(server, capsys):
+    convert(server, "兩個表格.md", "pdf")
+    convert(server, "掃描文件.pdf", "md")
+    out = capsys.readouterr().out
+    assert "MD → PDF" in out and "PDF → Markdown：NO_TEXT" in out
+    for secret in ["兩個表格", "掃描文件", "沙田", "00123", "推廣"]:
+        assert secret not in out
 
 
-def test_too_large_is_rejected_before_reading(server, monkeypatch):
-    monkeypatch.setattr(app.converter, "MAX_BYTES", 100)
-    res, body = convert(server, "繁中報告.pdf")
-    assert res.status == 413 and body["code"] == "TOO_LARGE"
+def _lan_ip() -> str | None:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))  # 不會真的發送封包，只用來查本機路由
+        ip = s.getsockname()[0]
+        return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def test_optional_lan_mode_accepts_only_listed_host():
+    ip = _lan_ip()
+    if not ip:
+        pytest.skip("此環境沒有非 loopback 的 IPv4 位址")
+    with running("0.0.0.0", [ip]) as httpd:
+        port = httpd.server_address[1]
+        res, _ = request(httpd, "GET", "/api/health", host=f"{ip}:{port}", connect=ip)
+        assert res.status == 200
+        res, _ = request(httpd, "GET", "/api/health", host=f"converter.home.arpa:{port}", connect=ip)
+        assert res.status == 403  # 未列明的名稱一律拒絕
+
+
+def test_lan_mode_requires_explicit_host(capsys):
+    assert app.main(["--host", "0.0.0.0", "--no-browser"]) == 2
+    assert "--allow-host" in capsys.readouterr().out
+
+
+def test_port_in_use_prints_instructions_and_does_not_switch(capsys):
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", 0))
+    blocker.listen()
+    port = blocker.getsockname()[1]
+    try:
+        assert app.main(["--port", str(port), "--no-browser"]) == 2
+    finally:
+        blocker.close()
+    out = capsys.readouterr().out
+    assert f"連接埠 {port} 已被其他程式佔用" in out and f"--port {port + 1}" in out
+    assert "已啟動" not in out

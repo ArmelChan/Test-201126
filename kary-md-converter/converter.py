@@ -32,6 +32,8 @@ from markitdown.converters import DocxConverter, PdfConverter, XlsxConverter
 from markitdown.converters._xlsx_converter import _repair_sheetview_show_zeroes
 from markitdown._base_converter import DocumentConverterResult
 
+from errors import ConversionError  # noqa: F401  （沿用舊匯入路徑：converter.ConversionError）
+
 NO_TEXT_MESSAGE = "未偵測到可抽取文字，可能需要 OCR"
 MAX_BYTES = 50 * 1024 * 1024
 
@@ -53,16 +55,6 @@ MARKDOWN_OPTIONS = {"escape_underscores": False}
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _CID_RE = re.compile(r"\(cid:\d+\)")
 _KANGXI_RE = re.compile("[⼀-⿕]")
-
-
-class ConversionError(Exception):
-    """轉換失敗或結果不可用。message 會直接顯示給使用者。"""
-
-    def __init__(self, code: str, message: str, http_status: int = 422):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.http_status = http_status
 
 
 @dataclass
