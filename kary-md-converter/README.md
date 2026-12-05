@@ -92,6 +92,7 @@
 
 - 程式：repo 根目錄的 `kary_cloud/app.py`（Flask）、`pyproject.toml`、`vercel.json`、`.python-version`、`uv.lock`。
 - 部署：Vercel → Add New → Project → 匯入 `ArmelChan/Test-201126` → Framework 自動偵測為 Flask，Root Directory 保持 `./`，不需環境變數 → Deploy。
+- 如 Vercel 的 Root Directory 設為 `kary-md-converter`，Vercel 會改為直接載入本機版 `app.py`（完整引擎 MarkItDown ＋ Pandoc，函式較大、冷啟動較慢）。`app.py` 偵測到 `VERCEL` 環境變數時會自動：只接受 `VERCEL_URL`、`VERCEL_PROJECT_PRODUCTION_URL`、`VERCEL_BRANCH_URL` 及 `test-201126.vercel.app` 主機名稱、顯示雲端提示、上限改為 4.5 MB。本機執行時 Host 驗證不變。自訂網域需加入 `app.py` 的 `VERCEL_FIXED_HOSTS`。
 - 條款：Vercel 免費 Hobby 方案只限個人或非商業用途；公司日常使用可能需要 Pro 方案。
 - 本機試行雲端版：`kary-md-converter/.venv/bin/pip install flask`，然後在 repo 根目錄執行 `kary-md-converter/.venv/bin/python -m kary_cloud.dev`。
 
