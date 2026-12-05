@@ -65,7 +65,7 @@
 - **電腦（闊度 ≥ 1024 px）**：步驟 1「選擇檔案」與步驟 2「選擇輸出格式」並排；可把檔案拖放到頁面任何位置。
 - **手機（375–430 px）**：單欄排列；大按鈕「按此選擇檔案」開啟手機的檔案選擇器；「轉檔」按鈕固定在畫面底部，單手可完成選檔 → 選格式 → 轉檔 → 預覽／下載。
 - **裝置預覽切換**（頁頂「裝置預覽」，開發及驗收用）：`自動`（跟隨瀏覽器闊度）、`電腦 1280`、`手機 390×844`（在電腦上以手機外框顯示同一頁面，可直接操作）。選擇會記住；亦可用網址 `http://localhost:8765/?device=mobile`。手機實機上不顯示此列。
-- 手機要連到電腦上的轉檔工具，需要先按下面「可選：LAN 模式」設定；預設只限本機，手機無法連線。
+- 手機要連到電腦上的轉檔工具，需要先按下面「可選：LAN 模式」設定；預設只限本機，手機無法連線。Windows 主機 3 步指引：[`docs/LAN_PHONE_TEST.md`](docs/LAN_PHONE_TEST.md)。
 
 ---
 
@@ -73,7 +73,7 @@
 
 同一套六條路徑規則亦包裝成 Claude Skill：`../.claude/skills/kary-md-converter/`（`SKILL.md`、`scripts/convert.py`、`reference.md`、繁中字型）。
 
-- **Claude.ai／Claude Project**：上載 `dist/kary-md-converter.zip`（由 `.venv/bin/python tools/build_skill_zip.py` 產生），步驟見 [`docs/CLAUDE_PROJECT_SETUP.md`](docs/CLAUDE_PROJECT_SETUP.md)。檔案會上載到 Claude.ai 處理，機密文件請用本機工具。
+- **Claude.ai／Claude Project**：上載 `dist/kary-md-converter.zip`（repo 已附最新版；修改 Skill 後用 `.venv/bin/python tools/build_skill_zip.py` 重新產生），步驟見 [`docs/CLAUDE_PROJECT_SETUP.md`](docs/CLAUDE_PROJECT_SETUP.md)。檔案會上載到 Claude.ai 處理，機密文件請用本機工具。
 - **Claude Code**：在 repo 內開 Claude Code 會自動偵測；輸入 `/kary-md-converter` 或直接說明轉檔需求。
 - **命令列**：`python3 ../.claude/skills/kary-md-converter/scripts/convert.py 報告.pdf`、`… 計劃.md --to xlsx`。在 repo 內會沿用本工具的核心引擎（MarkItDown + Pandoc）；Claude.ai 沙盒內用隨附精簡引擎（pdfplumber、python-docx、openpyxl、reportlab），規則相同，排版細節差異見 `reference.md`。
 
