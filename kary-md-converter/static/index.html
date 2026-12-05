@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KARY Markdown 轉檔</title>
+<style>
+  @font-face { font-family: "KaryHK"; src: url("/fonts/NotoSansHK-Regular.ttf") format("truetype"); font-display: swap; }
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #5d6778; --line: #d9dde5;
+    --accent: #1f6feb; --accent-text: #ffffff; --accent-soft: #e8f0fe;
+    --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #8a5a00; --warn-soft: #fff4d6;
+    --err: #b42318; --err-soft: #fdecea; --code-bg: #fbfbfc;
+    --radius: 10px;
+    --sans: "Microsoft JhengHei", "PingFang HK", "Noto Sans HK", "Noto Sans TC", "Segoe UI", system-ui, "KaryHK", sans-serif;
+    --mono: Consolas, "SF Mono", Menlo, "Microsoft JhengHei", "PingFang HK", "Noto Sans Mono CJK HK", "KaryHK", monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2027; --text: #e6e9ef; --muted: #9aa3b2; --line: #313844;
+      --accent: #4c8dff; --accent-text: #0b1020; --accent-soft: #1d2a40;
+      --ok: #5cc27a; --ok-soft: #14291c; --warn: #f0b849; --warn-soft: #2e2512;
+      --err: #ff7b72; --err-soft: #331a1a; --code-bg: #171a20;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 var(--sans); }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 14px; min-width: 0; }
+  main > * { min-width: 0; }
+
+  /* ---- 裝置預覽切換（開發／驗收用）---- */
+  .simbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;
+            padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--muted); }
+  .simbar .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .simbar .seg button { border: 0; border-radius: 0; padding: 5px 12px; min-height: 32px; font-size: 13px; }
+  .simbar .seg button + button { border-left: 1px solid var(--line); }
+  .simbar .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+  .simbar .size { font-family: var(--mono); min-width: 7em; }
+  .stage { padding: 0; }
+  .device { container: app / inline-size; margin: 0 auto; width: 100%; }
+  .stage.mobile { padding: 18px 12px 28px; }
+  .stage.mobile .device { width: 390px; max-width: 100%; height: 844px; max-height: calc(100vh - 110px); overflow-y: auto; overflow-x: hidden;
+                          border: 10px solid #20242c; border-radius: 34px; background: var(--bg); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+  .stage.desktop .device { max-width: 1280px; border: 1px solid var(--line); border-radius: 10px; }
+  .only-touch { display: none; }
+  @media (max-width: 700px) { .simbar { display: none; } }
+
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  h2 .n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 50%;
+          background: var(--accent); color: var(--accent-text); font-size: 12px; }
+  .privacy { color: var(--muted); font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+
+  .drop { position: relative; display: grid; place-items: center; gap: 4px; text-align: center; padding: 26px 16px;
+          border: 2px dashed var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop:focus-within { border-color: var(--accent); }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop strong { font-size: 16px; }
+  .drop .hint { color: var(--muted); font-size: 13px; }
+  .drop .pick { color: var(--accent); text-decoration: underline; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .chosen { display: none; margin-top: 10px; font-size: 14px; word-break: break-all; }
+  .chosen.show { display: block; }
+  .chosen b { font-family: var(--mono); font-weight: 600; }
+
+  .formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+  .fmt { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line);
+         border-radius: 8px; cursor: pointer; }
+  .fmt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .fmt.disabled { opacity: .5; cursor: not-allowed; }
+  .fmt input { margin-top: 4px; }
+  .fmt .t { font-weight: 700; }
+  .fmt .d { color: var(--muted); font-size: 12.5px; }
+  .notice { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  .notice strong { color: var(--text); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+
+  .status { display: none; padding: 12px 14px; border-radius: var(--radius); border: 1px solid transparent; }
+  .status.show { display: block; }
+  .status.busy { background: var(--accent-soft); border-color: var(--line); }
+  .status.ok { background: var(--ok-soft); border-color: var(--ok); }
+  .status.err { background: var(--err-soft); border-color: var(--err); }
+  .status.notext { background: var(--warn-soft); border-color: var(--warn); }
+  .status .title { font-weight: 700; }
+  .status.ok .title { color: var(--ok); }
+  .status.err .title { color: var(--err); }
+  .status.notext .title { color: var(--warn); }
+  .status .detail { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-all; }
+  .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+             border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .warnings { display: none; margin: 0; padding: 10px 14px 10px 32px; background: var(--warn-soft);
+              border: 1px solid var(--warn); border-radius: var(--radius); font-size: 14px; }
+  .warnings.show { display: block; }
+  .warnings li + li { margin-top: 4px; }
+  .banner { display: none; padding: 10px 14px; border-radius: var(--radius); background: var(--err-soft); border: 1px solid var(--err); font-size: 14px; }
+  .banner.show { display: block; }
+
+  .result { display: none; }
+  .result.show { display: block; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .toolbar .name { flex: 1 1 200px; min-width: 0; font-family: var(--mono); font-size: 13px; color: var(--muted);
+                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible, .fmt:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  label.wrap { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+  textarea { display: block; width: 100%; min-height: 50vh; margin: 0; padding: 14px; border: 0; resize: vertical;
+             background: var(--code-bg); color: var(--text); font: 13px/1.6 var(--mono); tab-size: 4; white-space: pre; overflow: auto; }
+  textarea.wrap { white-space: pre-wrap; }
+  textarea:focus { outline: none; }
+  .fileresult { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; }
+  .fileresult .name { font-family: var(--mono); font-size: 14px; word-break: break-all; flex: 1 1 240px; }
+  .toast { font-size: 13px; color: var(--ok); min-width: 4em; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; }
+
+  /* ---- 響應式版面（按 .device 容器寬度；放在最後以覆蓋基本樣式）---- */
+  .steps { display: grid; gap: 14px; min-width: 0; }
+  .steps > * { min-width: 0; }
+  @container app (min-width: 1024px) {
+    .steps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+    .drop { min-height: 170px; }
+  }
+
+  /* ---- 手機（容器寬度 ≤ 600px：375–430px 手機、或「手機」預覽）---- */
+  @container app (max-width: 600px) {
+    main { padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
+    header { display: grid; gap: 2px; }
+    h1 { font-size: 18px; }
+    .card { padding: 12px; }
+    .only-drag { display: none; }
+    .only-touch { display: inline; }
+    .drop { padding: 20px 12px; min-height: 96px; }
+    .drop .pick { display: inline-block; padding: 10px 18px; border-radius: 10px; background: var(--accent); color: var(--accent-text);
+                  text-decoration: none; font-weight: 700; font-size: 16px; }
+    .formats { grid-template-columns: minmax(0, 1fr); }
+    .fmt { min-height: 52px; align-items: center; padding: 10px 12px; }
+    .fmt input { margin-top: 0; width: 20px; height: 20px; flex: none; }
+    .actions { position: sticky; bottom: 0; z-index: 5; margin: 12px -12px -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+               background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+    .actions button { flex: 1 1 100%; min-height: 48px; font-size: 16px; }
+    .actions .privacy { flex: 1 1 100%; text-align: center; }
+    button { min-height: 44px; }
+    .toolbar { gap: 8px; }
+    .toolbar .name { flex: 1 1 100%; }
+    .toolbar button { flex: 1 1 calc(50% - 4px); }
+    .toolbar label.wrap { flex: 1 1 100%; min-height: 32px; }
+    .fileresult button { flex: 1 1 100%; min-height: 48px; font-size: 16px; }
+    textarea { min-height: 300px; height: 45vh; font-size: 12.5px; }
+    footer { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<div class="simbar" id="simbar" role="toolbar" aria-label="裝置預覽（開發及驗收用）">
+  <span>裝置預覽：</span>
+  <span class="seg">
+    <button type="button" data-mode="auto" aria-pressed="true">自動</button>
+    <button type="button" data-mode="desktop" aria-pressed="false">電腦 1280</button>
+    <button type="button" data-mode="mobile" aria-pressed="false">手機 390×844</button>
+  </span>
+  <span class="size" id="simsize"></span>
+</div>
+<div class="stage" id="stage">
+<div class="device" id="device">
+<main>
+  <header>
+    <h1>KARY Markdown 轉檔工具</h1>
+    <span class="privacy">本機轉換 · 檔案不會傳往外部 · 不需要登入或網絡</span>
+  </header>
+
+  <div class="banner" id="banner" role="alert"></div>
+
+  <div class="steps">
+  <section class="card" aria-labelledby="s1">
+    <h2 id="s1"><span class="n">1</span>選擇檔案</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".pdf,.docx,.xlsx,.md,.markdown">
+      <strong><span class="only-drag">拖放 </span>PDF、Word（.docx）、Excel（.xlsx）或 Markdown（.md）<span class="only-drag">到這裡</span></strong>
+      <span class="hint"><span class="only-drag">或 </span><span class="pick">按此選擇檔案</span><br class="only-touch"><span class="only-drag"> · </span>一次一個檔案 · PDF／DOCX／XLSX 上限 <span id="srcmb">50</span> MB · Markdown 上限 <span id="mdmb">5</span> MB</span>
+    </label>
+    <div class="chosen" id="chosen" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-labelledby="s2">
+    <h2 id="s2"><span class="n">2</span>選擇輸出格式</h2>
+    <div class="formats" id="formats" role="radiogroup" aria-label="輸出格式"></div>
+    <p class="notice"><strong>雙向轉檔不等於無損還原：</strong>例如 PDF → Markdown → PDF 不會還原原本的版面、字型、圖片或公式；只保留可擷取的文字及表格。</p>
+    <div class="actions">
+      <button type="button" class="primary" id="convert" disabled>3　轉檔</button>
+      <span class="privacy" id="convertHint">請先選擇檔案。</span>
+    </div>
+  </section>
+  </div>
+
+  <div class="status" id="status" role="status" aria-live="polite">
+    <div class="title" id="statusTitle"></div>
+    <div class="detail" id="statusDetail"></div>
+  </div>
+
+  <ul class="warnings" id="warnings" aria-label="提示"></ul>
+
+  <section class="panel result" id="mdResult" aria-label="Markdown 預覽">
+    <div class="toolbar">
+      <span class="name" id="mdName"></span>
+      <label class="wrap"><input type="checkbox" id="wrap"> 自動換行</label>
+      <span class="toast" id="toast" aria-live="polite"></span>
+      <button type="button" id="copy">複製 Markdown</button>
+      <button type="button" class="primary" id="downloadMd">下載 .md</button>
+    </div>
+    <textarea id="preview" readonly spellcheck="false" aria-label="Markdown 純文字預覽"></textarea>
+  </section>
+
+  <section class="panel result" id="fileResult" aria-label="轉檔結果">
+    <div class="fileresult">
+      <span class="name" id="fileName"></span>
+      <button type="button" class="primary" id="downloadFile">下載</button>
+    </div>
+  </section>
+
+  <footer>來源檔 → Markdown：Microsoft MarkItDown · Markdown → PDF／Word／Excel：Pandoc ＋ reportlab ＋ openpyxl · 全部在本機執行</footer>
+</main>
+</div>
+</div>
+
+<script>
+(() => {
+  const TARGETS = {
+    md:   { label: "Markdown（.md）", desc: "純文字預覽、複製及下載 UTF-8 .md" },
+    pdf:  { label: "PDF（A4 閱讀版）", desc: "內嵌繁中字型；長表格自動分頁" },
+    docx: { label: "Word（.docx）", desc: "可編輯的標題、段落、清單及表格" },
+    xlsx: { label: "Excel（.xlsx）", desc: "只匯出 Markdown 表格，一表一工作表；儲存格一律為文字" },
+  };
+  const LEGACY = {
+    ".doc": "舊版 Word（.doc）暫不支援，請在 Word「另存新檔」為 .docx 再轉換。",
+    ".xls": "舊版 Excel（.xls）暫不支援，請在 Excel「另存新檔」為 .xlsx 再轉換。",
+    ".xlsm": "含巨集的 Excel（.xlsm）暫不支援，請另存為 .xlsx 再轉換。",
+    ".txt": "文字檔請先把副檔名改為 .md（內容須為 Markdown、UTF-8 編碼）。",
+  };
+  let routes = { ".pdf": ["md"], ".docx": ["md"], ".xlsx": ["md"], ".md": ["pdf", "docx", "xlsx"], ".markdown": ["pdf", "docx", "xlsx"] };
+  let caps = { md: { ok: true }, pdf: { ok: true }, docx: { ok: true }, xlsx: { ok: true } };
+  let limits = { source_mb: 50, md_mb: 5 };
+  let file = null, result = null, requestId = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const drop = $("drop"), input = $("file"), status = $("status"), preview = $("preview");
+  const convertBtn = $("convert"), warnList = $("warnings"), toast = $("toast");
+
+  const ext = (name) => { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); };
+  const isMd = (e) => e === ".md" || e === ".markdown";
+  const mb = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+  function setStatus(kind, title, detail = "") {
+    status.className = "status show " + kind;
+    const t = $("statusTitle"); t.textContent = "";
+    if (kind === "busy") { const s = document.createElement("span"); s.className = "spinner"; t.appendChild(s); }
+    t.appendChild(document.createTextNode(title));
+    $("statusDetail").textContent = detail;
+  }
+  function hideStatus() { status.className = "status"; }
+  function setWarnings(items) {
+    warnList.innerHTML = "";
+    for (const text of items) { const li = document.createElement("li"); li.textContent = text; warnList.appendChild(li); }
+    warnList.classList.toggle("show", items.length > 0);
+  }
+  function clearResult() {
+    result = null; preview.value = ""; toast.textContent = "";
+    $("mdResult").classList.remove("show"); $("fileResult").classList.remove("show");
+  }
+
+  function renderFormats() {
+    const box = $("formats"); box.innerHTML = "";
+    const e = file ? ext(file.name) : "";
+    const valid = routes[e] || [];
+    let firstEnabled = null;
+    for (const [key, info] of Object.entries(TARGETS)) {
+      const enabledByType = valid.includes(key);
+      const cap = caps[key] || { ok: false };
+      const enabled = enabledByType && cap.ok;
+      const label = document.createElement("label");
+      label.className = "fmt" + (enabled ? "" : " disabled");
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "target"; radio.value = key; radio.disabled = !enabled;
+      if (enabled && !firstEnabled) firstEnabled = radio;
+      const text = document.createElement("span");
+      const t = document.createElement("div"); t.className = "t"; t.textContent = info.label;
+      const d = document.createElement("div"); d.className = "d";
+      d.textContent = !file ? info.desc
+        : !enabledByType ? (isMd(e) ? "Markdown 不可轉成 Markdown" : `${e.slice(1).toUpperCase()} 只可轉成 Markdown`)
+        : !cap.ok ? `暫不可用：${cap.reason}` : info.desc;
+      text.append(t, d); label.append(radio, text); box.appendChild(label);
+      radio.addEventListener("change", updateConvertButton);
+    }
+    if (firstEnabled && valid.filter(k => caps[k] && caps[k].ok).length === 1) firstEnabled.checked = true;
+    updateConvertButton();
+  }
+
+  function selectedTarget() { const r = document.querySelector('input[name="target"]:checked'); return r ? r.value : null; }
+  function updateConvertButton() {
+    const t = selectedTarget();
+    convertBtn.disabled = !file || !t;
+    $("convertHint").textContent = !file ? "請先選擇檔案。" : !t ? "請選擇輸出格式。" : `將轉成 ${TARGETS[t].label}`;
+  }
+
+  function choose(files) {
+    if (!files || !files.length) return;
+    requestId++;  // 取消仍在等候的舊結果
+    clearResult(); hideStatus();
+    const notes = files.length > 1 ? [`一次只可轉換一個檔案，已選第一個：${files[0].name}`] : [];
+    const f = files[0], e = ext(f.name);
+    let problem = null;
+    if (!routes[e]) problem = LEGACY[e] || `不支援「${e || "無副檔名"}」。只接受 PDF、DOCX、XLSX 或 Markdown（.md）。`;
+    else if (f.size === 0) problem = "檔案是空的（0 bytes）。";
+    else if (f.size > (isMd(e) ? limits.md_mb : limits.source_mb) * 1048576)
+      problem = `檔案 ${mb(f.size)}，超過${isMd(e) ? " Markdown " : ""} ${isMd(e) ? limits.md_mb : limits.source_mb} MB 上限。`;
+    if (problem) {
+      file = null; $("chosen").classList.remove("show"); renderFormats();
+      setStatus("err", "未能使用此檔案", problem); setWarnings(notes); return;
+    }
+    file = f;
+    $("chosen").innerHTML = "";
+    $("chosen").append("已選擇：", Object.assign(document.createElement("b"), { textContent: f.name }), `（${mb(f.size)}）`);
+    $("chosen").classList.add("show");
+    setWarnings(notes);
+    renderFormats();
+  }
+
+  function describe(r) {
+    const s = r.stats || {}, parts = [];
+    if (s.pages) parts.push(`${s.pages} 頁`);
+    if (s.sheets) parts.push(`${s.sheets} 個工作表：${(s.sheet_names || []).join("、")}`);
+    if (r.target === "docx") parts.push(`${s.headings || 0} 個標題 · ${s.tables || 0} 個表格`);
+    if (r.target === "pdf") parts.push(`${s.tables || 0} 個表格`);
+    if (s.characters) parts.push(`${s.characters.toLocaleString()} 字元`);
+    if (r.size) parts.push(mb(r.size));
+    return parts.join(" · ");
+  }
+
+  async function run() {
+    const target = selectedTarget();
+    if (!file || !target) return;
+    const myId = ++requestId, f = file;
+    clearResult(); setWarnings([]);
+    convertBtn.disabled = true;
+    setStatus("busy", `轉檔中：${f.name} → ${TARGETS[target].label}`, "大型檔案可能需要數十秒。");
+    let body;
+    try {
+      const res = await fetch("/api/convert", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(f.name), "X-Target": target },
+        body: f,
+      });
+      body = await res.json();
+    } catch (err) {
+      if (myId !== requestId) return;
+      updateConvertButton();
+      return setStatus("err", "未能連接本機轉檔程式", "請確認啟動工具時開啟的視窗仍在運行，然後重新整理此頁。");
+    }
+    if (myId !== requestId) return;
+    updateConvertButton();
+    if (!body.ok) {
+      if (body.code === "NO_TEXT") return setStatus("notext", body.message, `檔案：${f.name}（沒有產生 Markdown）`);
+      return setStatus("err", "轉檔失敗，沒有產生檔案", body.message || "未知錯誤");
+    }
+    if (body.target === "md") {
+      if (!body.markdown || !body.markdown.trim()) return setStatus("err", "轉檔失敗，沒有產生檔案", "沒有抽取到任何內容。");
+      result = { kind: "md", text: body.markdown, filename: body.output_filename };
+      preview.value = body.markdown; preview.scrollTop = 0;
+      $("mdName").textContent = body.output_filename;
+      $("mdResult").classList.add("show");
+    } else {
+      const bin = atob(body.file_b64 || "");
+      if (!bin.length) return setStatus("err", "轉檔失敗，沒有產生檔案", "輸出檔是空的。");
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      result = { kind: "file", blob: new Blob([bytes], { type: body.mime }), filename: body.output_filename };
+      $("fileName").textContent = body.output_filename;
+      $("downloadFile").textContent = `下載 ${body.output_filename.slice(body.output_filename.lastIndexOf("."))}`;
+      $("fileResult").classList.add("show");
+    }
+    setStatus("ok", `已轉換：${f.name} → ${body.output_filename}`, describe(body));
+    setWarnings(body.warnings || []);
+  }
+
+  function save(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // 拖放（整頁都可放；防止瀏覽器直接開啟檔案）
+  let depth = 0;
+  const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+  ["dragenter", "dragover", "dragleave", "drop"].forEach(t => window.addEventListener(t, stop));
+  window.addEventListener("dragenter", () => { depth++; drop.classList.add("over"); });
+  window.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) drop.classList.remove("over"); });
+  window.addEventListener("drop", (ev) => {
+    depth = 0; drop.classList.remove("over");
+    const files = ev.dataTransfer && ev.dataTransfer.files;
+    if (files && files.length) choose(Array.from(files));
+  });
+  input.addEventListener("change", () => { choose(Array.from(input.files)); input.value = ""; });
+  convertBtn.addEventListener("click", run);
+
+  $("copy").addEventListener("click", async () => {
+    if (!result || result.kind !== "md") return;
+    try { await navigator.clipboard.writeText(result.text); }
+    catch {
+      preview.focus(); preview.select();
+      if (!document.execCommand("copy")) { toast.textContent = "複製失敗，請手動選取"; return; }
+      preview.setSelectionRange(0, 0);
+    }
+    toast.textContent = "已複製";
+    setTimeout(() => { toast.textContent = ""; }, 2000);
+  });
+  $("downloadMd").addEventListener("click", () => {
+    if (result && result.kind === "md") save(new Blob([result.text], { type: "text/markdown;charset=utf-8" }), result.filename);
+  });
+  $("downloadFile").addEventListener("click", () => { if (result && result.kind === "file") save(result.blob, result.filename); });
+  $("wrap").addEventListener("change", (ev) => preview.classList.toggle("wrap", ev.target.checked));
+
+  // 裝置預覽切換：自動（跟隨瀏覽器寬度）／電腦 1280／手機 390×844。版面按容器寬度（container query）切換。
+  const stage = $("stage"), device = $("device"), simsize = $("simsize");
+  function setMode(mode) {
+    if (!["auto", "desktop", "mobile"].includes(mode)) mode = "auto";
+    stage.className = "stage" + (mode === "auto" ? "" : " " + mode);
+    document.querySelectorAll("#simbar [data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    try { localStorage.setItem("kary-sim", mode); } catch {}
+    showSize();
+  }
+  function showSize() { simsize.textContent = `${Math.round(device.clientWidth)} px`; }
+  document.querySelectorAll("#simbar [data-mode]").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  window.addEventListener("resize", showSize);
+  let saved = new URLSearchParams(location.search).get("device");
+  if (!saved) { try { saved = localStorage.getItem("kary-sim"); } catch {} }
+  setMode(saved || "auto");
+
+  fetch("/api/health").then(r => r.json()).then(h => {
+    if (h.routes) routes = h.routes;
+    if (h.capabilities) caps = h.capabilities;
+    if (h.limits) { limits = h.limits; $("srcmb").textContent = limits.source_mb; $("mdmb").textContent = limits.md_mb; }
+    const down = Object.entries(caps).filter(([, c]) => !c.ok);
+    if (down.length) {
+      const b = $("banner");
+      b.textContent = "部分格式暫不可用：" + down.map(([k, c]) => `${TARGETS[k].label}（${c.reason}）`).join("；");
+      b.classList.add("show");
+    }
+    renderFormats();
+  }).catch(() => {
+    const b = $("banner"); b.textContent = "未能連接本機轉檔程式，請重新執行啟動檔。"; b.classList.add("show");
+  });
+  renderFormats();
+})();
+</script>
+</body>
+</html>
