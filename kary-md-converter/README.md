@@ -60,6 +60,25 @@
 
 ---
 
+## 手機及電腦介面（響應式）
+
+- **電腦（闊度 ≥ 1024 px）**：步驟 1「選擇檔案」與步驟 2「選擇輸出格式」並排；可把檔案拖放到頁面任何位置。
+- **手機（375–430 px）**：單欄排列；大按鈕「按此選擇檔案」開啟手機的檔案選擇器；「轉檔」按鈕固定在畫面底部，單手可完成選檔 → 選格式 → 轉檔 → 預覽／下載。
+- **裝置預覽切換**（頁頂「裝置預覽」，開發及驗收用）：`自動`（跟隨瀏覽器闊度）、`電腦 1280`、`手機 390×844`（在電腦上以手機外框顯示同一頁面，可直接操作）。選擇會記住；亦可用網址 `http://localhost:8765/?device=mobile`。手機實機上不顯示此列。
+- 手機要連到電腦上的轉檔工具，需要先按下面「可選：LAN 模式」設定；預設只限本機，手機無法連線。
+
+---
+
+## 在 Claude.ai／Claude Code 使用（Skill）
+
+同一套六條路徑規則亦包裝成 Claude Skill：`../.claude/skills/kary-md-converter/`（`SKILL.md`、`scripts/convert.py`、`reference.md`、繁中字型）。
+
+- **Claude.ai／Claude Project**：上載 `dist/kary-md-converter.zip`（由 `.venv/bin/python tools/build_skill_zip.py` 產生），步驟見 [`docs/CLAUDE_PROJECT_SETUP.md`](docs/CLAUDE_PROJECT_SETUP.md)。檔案會上載到 Claude.ai 處理，機密文件請用本機工具。
+- **Claude Code**：在 repo 內開 Claude Code 會自動偵測；輸入 `/kary-md-converter` 或直接說明轉檔需求。
+- **命令列**：`python3 ../.claude/skills/kary-md-converter/scripts/convert.py 報告.pdf`、`… 計劃.md --to xlsx`。在 repo 內會沿用本工具的核心引擎（MarkItDown + Pandoc）；Claude.ai 沙盒內用隨附精簡引擎（pdfplumber、python-docx、openpyxl、reportlab），規則相同，排版細節差異見 `reference.md`。
+
+---
+
 ## 輸出規則
 
 | 路徑 | 規則 |
@@ -144,7 +163,7 @@ Markdown 結果另外提供純文字預覽及「複製」；預覽是純文字�
 ```
 
 ```bash
-node tests/e2e_browser.cjs
+node tests/e2e_browser.cjs            # 預設跑電腦 1280×800 及手機 390×844 兩次
 ```
 
 ```bash
@@ -154,7 +173,8 @@ sudo bash tests/offline_check.sh
 - `tests/test_acceptance.py`：PDF／DOCX／XLSX → MD（繁中 PDF、表格 DOCX、多工作表 XLSX、掃描 PDF 等）。
 - `tests/test_md_export.py`：MD → PDF／DOCX／XLSX、工作表命名、`00123`／`=1+1`、缺字型、缺 Pandoc、大小限制、不讀外部資源、不留暫存檔。
 - `tests/test_server.py`：只聽 127.0.0.1、只允許六條路徑、連接埠被佔用的提示、日誌不含檔名、可選 LAN 模式。
-- `tests/e2e_browser.cjs`：瀏覽器內走完六條路徑（需要 Node.js ＋ Playwright）。
+- `tests/e2e_browser.cjs`：瀏覽器內走完六條路徑（需要 Node.js ＋ Playwright）；電腦 1280×800 及手機 390×844（觸控）各跑一次，每個畫面檢查沒有水平捲動破版，並測試裝置預覽切換。`KARY_VIEWPORTS=390x844` 只跑指定視窗。
+- `tests/test_skill.py`：Skill 的 `SKILL.md`（≤ 500 行、frontmatter 欄位符合 Agent Skills 規格）、zip 結構，以及 `scripts/convert.py` 用 repo 引擎及精簡引擎各跑六條路徑。
 - `tests/offline_check.sh`：在只有 loopback 的網絡命名空間（Linux）內啟動工具及瀏覽器，再跑 E2E。
 - 測試檔：`tests/fixtures/`（全部為非機密的自製內容），可直接拖入工具試用。
 

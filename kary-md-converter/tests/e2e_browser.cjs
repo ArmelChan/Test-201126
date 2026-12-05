@@ -1,5 +1,7 @@
 // 瀏覽器端到端測試（開發用）：選檔 → 選格式 → 轉檔 → 下載，六條路徑及錯誤情況。
 // 執行：node tests/e2e_browser.cjs [輸出資料夾（截圖及下載檔）]
+// 預設在兩個視窗各跑一次全套：電腦 1280×800、手機 390×844（觸控）。
+// 環境變數 KARY_VIEWPORTS：只跑指定視窗，例如 KARY_VIEWPORTS=390x844
 // 環境變數 KARY_URL：測試已在運行的伺服器（例如斷網測試）；未設定則自行啟動。
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
@@ -57,11 +59,47 @@ async function download(page, button) {
   return { name: dl.suggestedFilename(), buf };
 }
 
+// 頁面不可出現水平捲動（破版）
+async function assertNoHScroll(page, where) {
+  const m = await page.evaluate(() => {
+    const de = document.documentElement, dev = document.getElementById("device");
+    const wide = [...document.querySelectorAll("main *")].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.right > de.clientWidth + 1 && getComputedStyle(el).position !== "fixed";
+    }).slice(0, 3).map((el) => el.tagName + (el.id ? "#" + el.id : "") + "." + el.className);
+    return { sw: de.scrollWidth, cw: de.clientWidth, dsw: dev.scrollWidth, dcw: dev.clientWidth, wide };
+  });
+  assert.ok(m.sw <= m.cw && m.dsw <= m.dcw, `${where}：出現水平捲動 ${JSON.stringify(m)}`);
+}
+
+const VIEWPORTS = (process.env.KARY_VIEWPORTS || "1280x800,390x844").split(",").map((v) => {
+  const [width, height] = v.trim().split("x").map(Number);
+  return { width, height, mobile: width < 700, tag: `${width}x${height}` };
+});
+
 (async () => {
   const { proc, url } = await startServer();
   // Linux 上 Chromium 依 locale 判斷檔名編碼；POSIX locale 會把中文檔名改成 "download"（Windows / macOS 無此問題）
   const browser = await chromium.launch({ env: { ...process.env, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" } });
-  const context = await browser.newContext({ acceptDownloads: true, deviceScaleFactor: OUT ? 2 : 1, viewport: { width: 1180, height: 1000 } });
+  let total = 0;
+  try {
+    for (const vp of VIEWPORTS) total += await suite(browser, url, vp);
+    console.log(`\nE2E 全部通過（${VIEWPORTS.map((v) => v.tag).join("、")}，共 ${total} 項）`);
+  } catch (err) {
+    console.error("✗ 失敗：", err);
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    if (proc) proc.kill();
+  }
+})();
+
+async function suite(browser, url, vp) {
+  console.log(`\n=== 視窗 ${vp.tag}${vp.mobile ? "（手機、觸控）" : "（電腦）"} ===`);
+  const context = await browser.newContext({
+    acceptDownloads: true, deviceScaleFactor: OUT ? 2 : 1, viewport: { width: vp.width, height: vp.height },
+    isMobile: vp.mobile, hasTouch: vp.mobile,
+  });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url.replace(/\/$/, "") });
   const page = await context.newPage();
   const foreign = [], failed = [];
@@ -69,7 +107,10 @@ async function download(page, button) {
   page.on("requestfailed", (req) => failed.push(req.url()));
   const results = [];
   const step = async (name, fn) => { await fn(); results.push(`✓ ${name}`); };
-  const shot = async (name) => { if (OUT) await page.screenshot({ path: path.join(OUT, name), fullPage: true }); };
+  const shot = async (name) => {
+    await assertNoHScroll(page, name);
+    if (OUT) await page.screenshot({ path: path.join(OUT, `${vp.tag}_${name}`), fullPage: true });
+  };
 
   try {
     await step("頁面載入：未選檔時不可轉檔；顯示「雙向轉檔不等於無損還原」", async () => {
@@ -79,7 +120,43 @@ async function download(page, button) {
       assert.deepEqual(await enabledTargets(page), []);
       assert.ok(await page.isDisabled("#convert"));
       assert.match(await page.textContent("main"), /雙向轉檔不等於無損還原/);
+      await page.evaluate(() => localStorage.removeItem("kary-sim"));
     });
+    await shot("ui_empty.png");
+
+    if (vp.mobile) {
+      await step("手機版面：單欄、觸控按鈕 ≥ 44px、隱藏裝置預覽列、選檔按鈕可見", async () => {
+        assert.ok(!(await page.isVisible("#simbar")));
+        assert.ok(!(await page.isVisible(".only-drag")));
+        const pick = await page.$eval(".drop .pick", (el) => el.getBoundingClientRect().height);
+        assert.ok(pick >= 40, `選檔按鈕高 ${pick}`);
+        const btn = await page.$eval("#convert", (el) => el.getBoundingClientRect());
+        assert.ok(btn.height >= 44 && btn.width >= vp.width * 0.8, `轉檔按鈕 ${btn.width}×${btn.height}`);
+        const cols = await page.$eval("#formats", (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+        assert.equal(cols, 1);
+        assert.equal(await page.$eval(".actions", (el) => getComputedStyle(el).position), "sticky");
+      });
+    } else {
+      await step("電腦版面：步驟 1、2 並排；裝置預覽切換 電腦 ↔ 手機 390 px", async () => {
+        const [a, b] = await page.$$eval(".steps > section", (els) => els.map((e) => e.getBoundingClientRect().top));
+        assert.equal(Math.round(a), Math.round(b), "≥1024px 應並排");
+        assert.ok(await page.isVisible(".only-drag"));
+        await page.click('#simbar [data-mode="mobile"]');
+        assert.equal(await page.$eval("#device", (el) => el.getBoundingClientRect().width), 390);
+        assert.match(await page.textContent("#simsize"), /^3[67]\d px$/);  // 390 減外框
+        assert.ok(!(await page.isVisible(".only-drag")));
+        assert.equal(await page.$eval(".actions", (el) => getComputedStyle(el).position), "sticky");
+        await assertNoHScroll(page, "手機預覽");
+        if (OUT) await page.screenshot({ path: path.join(OUT, `${vp.tag}_sim_mobile.png`) });
+        await page.reload();
+        await page.waitForFunction(() => document.querySelectorAll('input[name="target"]').length === 4);
+        assert.equal(await page.getAttribute('#simbar [data-mode="mobile"]', "aria-pressed"), "true", "預覽模式應保留");
+        await page.click('#simbar [data-mode="desktop"]');
+        assert.ok(await page.$eval("#stage", (el) => el.classList.contains("desktop")));
+        await page.click('#simbar [data-mode="auto"]');
+        assert.equal(await page.$eval("#device", (el) => Math.round(el.getBoundingClientRect().width)), vp.width);
+      });
+    }
 
     await step("XLSX → MD：拖放、只可選 Markdown、預覽按工作表分段", async () => {
       await dropFile(page, "銷售明細_多工作表.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -183,13 +260,11 @@ async function download(page, button) {
       assert.deepEqual(failed.filter((u) => !u.startsWith("blob:")), []);
     });
     console.log(results.join("\n"));
-    console.log(`\nE2E 全部通過（${results.length} 項）`);
+    return results.length;
   } catch (err) {
     console.log(results.join("\n"));
-    console.error("✗ 失敗：", err);
-    process.exitCode = 1;
+    throw new Error(`[${vp.tag}] ${err.message}`, { cause: err });
   } finally {
-    await browser.close();
-    if (proc) proc.kill();
+    await context.close();
   }
-})();
+}
