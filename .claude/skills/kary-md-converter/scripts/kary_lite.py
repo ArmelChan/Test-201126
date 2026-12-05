@@ -145,8 +145,16 @@ def _num_formats(doc) -> dict[tuple[str, str], str]:
 
 
 def _runs_md(paragraph) -> str:
+    from docx.text.run import Run
+
     parts: list[str] = []
-    for run in paragraph.runs:
+    runs = []
+    for child in paragraph._p.iterchildren():          # 一般 run 及超連結內的 run（paragraph.runs 不含後者）
+        if child.tag == f"{_W}r":
+            runs.append(Run(child, paragraph))
+        elif child.tag == f"{_W}hyperlink":
+            runs += [Run(r, paragraph) for r in child.iterchildren(f"{_W}r")]
+    for run in runs:
         t = run.text
         if not t:
             continue
@@ -726,7 +734,7 @@ def md_to_pdf(text: str, stem: str) -> Result:
             else:                                   # 按比例縮窄，保證不超出版面（長內容自動換行）
                 widths = spread(floor, target)
             data = [[Paragraph(markup(v), cell) for v in r] for r in rows]
-            t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+            t = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT", splitInRow=1)   # 超長儲存格可跨頁
             t.setStyle(TableStyle([
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b8bfcc")),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EDEFF3")),

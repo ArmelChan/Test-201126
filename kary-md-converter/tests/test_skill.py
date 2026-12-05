@@ -212,3 +212,36 @@ def test_routes_and_no_overwrite(tmp_path):
 def test_auto_engine_prefers_repo(tmp_path):
     code, r = convert(tmp_path, "繁中報告.pdf", engine="auto")
     assert code == 0 and r["engine"] == "repo"
+
+
+# ---------------------------------------------------------------- 精簡引擎回歸測試（Codex review）
+
+def _lite():
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import kary_lite
+
+    return kary_lite
+
+
+def test_lite_docx_keeps_hyperlink_text():
+    import docx
+    from docx.oxml import OxmlElement
+
+    d = docx.Document()
+    p = d.add_paragraph("網店：")
+    h, r, t = OxmlElement("w:hyperlink"), OxmlElement("w:r"), OxmlElement("w:t")
+    t.text = "屈臣氏網上商店"
+    r.append(t)
+    h.append(r)
+    p._p.append(h)
+    d.add_paragraph()._p.append(h.__copy__())        # 整段只有超連結
+    buf = io.BytesIO()
+    d.save(buf)
+    md = _lite().convert(buf.getvalue(), "連結.docx", "md").data.decode("utf-8")
+    assert md.splitlines()[0] == "網店：屈臣氏網上商店" and md.count("屈臣氏網上商店") == 2
+
+
+def test_lite_pdf_splits_cell_taller_than_page():
+    md = "| 項目 | 備註 |\n|---|---|\n| 1 | " + "很長的備註文字。" * 2500 + " |\n"
+    r = _lite().convert(md.encode("utf-8"), "長備註.md", "pdf")
+    assert r.data.startswith(b"%PDF-") and r.stats["pages"] > 1
