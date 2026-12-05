@@ -40,6 +40,37 @@ DEFAULT_PORT = 8765
 SOURCE_MAX = 50 * 1024 * 1024   # PDF / DOCX / XLSX
 MD_MAX = 5 * 1024 * 1024        # Markdown
 
+# ---------------------------------------------------------------------------
+# Vercel：如以 kary-md-converter 作為 Vercel 專案 Root Directory 部署，Vercel 會直接載入本檔的 Handler，
+# 不會執行 main()（所以本機的 Host 白名單是空的）。偵測到 VERCEL 環境變數時改用雲端規則：
+#   - Host 只接受 VERCEL_URL、VERCEL_PROJECT_PRODUCTION_URL、VERCEL_BRANCH_URL 及 test-201126.vercel.app
+#   - 介面顯示雲端提示（4.5 MB 上限、檔案經雲端處理）；上限改為 Vercel 的 4.5 MB
+# 本機執行（沒有 VERCEL 環境變數）時，Host 驗證與以前完全相同。
+# ---------------------------------------------------------------------------
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+VERCEL_HOST_VARS = ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL")
+VERCEL_FIXED_HOSTS = ("test-201126.vercel.app",)
+VERCEL_MAX = 4_500_000          # Vercel 函式請求上限 4.5 MB
+
+
+def vercel_hosts(env=None) -> set[str]:
+    """Vercel 部署可接受的主機名稱（小寫、不含 https:// 及路徑）。"""
+    env = os.environ if env is None else env
+    hosts = set()
+    for raw in [*(env.get(k, "") for k in VERCEL_HOST_VARS), *VERCEL_FIXED_HOSTS]:
+        name = raw.strip().lower().split("://", 1)[-1].split("/", 1)[0]
+        if name:
+            hosts.add(name)
+    return hosts
+
+
+def cloud_page(html: str) -> str:
+    """雲端模式頁面：顯示雲端提示；不載入 7 MB 網頁字型（超出 Vercel 回應上限）。"""
+    import re
+
+    html = html.replace('<html lang="zh-HK">', '<html lang="zh-HK" data-mode="cloud">', 1)
+    return re.sub(r"\s*@font-face \{[^}]*\}", "", html, count=1)
+
 # 允許的轉換路徑（不做 PDF / DOCX / XLSX 之間直接互轉）
 ROUTES = {".pdf": ["md"], ".docx": ["md"], ".xlsx": ["md"], ".md": ["pdf", "docx", "xlsx"], ".markdown": ["pdf", "docx", "xlsx"]}
 LABEL = {"md": "Markdown", "pdf": "PDF", "docx": "Word", "xlsx": "Excel"}
@@ -124,10 +155,23 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "KARY-MD/" + VERSION
     sys_version = ""
     allowed_hosts: set[str] = set()
+    cloud: bool = ON_VERCEL
+
+    def _host(self) -> str:
+        return self.headers.get("Host", "").strip().lower()
 
     def _allowed_host(self) -> bool:
         """只接受預期的 Host（防止其他網站經 DNS rebinding 呼叫本機服務）。"""
-        return self.headers.get("Host", "").lower() in self.allowed_hosts
+        if self.cloud:   # Vercel 代理可能把原本網址放在 X-Forwarded-Host
+            allowed = vercel_hosts()
+            names = [self._host(), self.headers.get("X-Forwarded-Host", "").strip().lower()]
+            return any(n and n.split(":", 1)[0] in allowed for n in names)
+        return self._host() in self.allowed_hosts
+
+    def _origin_ok(self, origin: str) -> bool:
+        if self.cloud:   # 雲端：https://<白名單主機>
+            return origin.startswith("https://") and origin[8:] in vercel_hosts()
+        return origin == f"http://{self._host()}"
 
     def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store") -> None:
         self.send_response(status)
@@ -154,15 +198,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(HTTPStatus.FORBIDDEN, "FORBIDDEN", "不接受此主機名稱的連線。")
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
-            return self._send(HTTPStatus.OK, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if path == "/fonts/NotoSansHK-Regular.ttf":
+            page = (STATIC / "index.html").read_bytes()
+            if self.cloud:
+                page = cloud_page(page.decode("utf-8")).encode("utf-8")
+            return self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
+        if path == "/fonts/NotoSansHK-Regular.ttf" and not self.cloud:
             font = FONTS / "NotoSansHK-Regular.ttf"
             if font.exists():
                 return self._send(HTTPStatus.OK, font.read_bytes(), "font/ttf", "max-age=86400")
         if path == "/api/health":
             return self._json(HTTPStatus.OK, {
                 "ok": True, "app": APP_NAME, "version": VERSION, "routes": ROUTES, "capabilities": capabilities(),
-                "limits": {"source_mb": SOURCE_MAX // 1048576, "md_mb": MD_MAX // 1048576},
+                **({"mode": "cloud", "limits": {"source_mb": 4.5, "md_mb": 4.5, "max_bytes": VERCEL_MAX}} if self.cloud else
+                   {"limits": {"source_mb": SOURCE_MAX // 1048576, "md_mb": MD_MAX // 1048576}}),
             })
         self._error(HTTPStatus.NOT_FOUND, "NOT_FOUND", "找不到頁面。")
 
@@ -172,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/convert":
             return self._error(HTTPStatus.NOT_FOUND, "NOT_FOUND", "找不到頁面。")
         origin = self.headers.get("Origin")
-        if origin and origin.lower() != f"http://{self.headers.get('Host', '').lower()}":
+        if origin and not self._origin_ok(origin.lower()):
             return self._error(HTTPStatus.FORBIDDEN, "FORBIDDEN", "只接受本工具頁面發出的請求。")
         filename = unquote(self.headers.get("X-Filename", ""))
         target = self.headers.get("X-Target", "").lower()
@@ -183,10 +231,12 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._error(HTTPStatus.LENGTH_REQUIRED, "LENGTH_REQUIRED", "請求缺少檔案大小。")
         limit = MD_MAX if Path(filename).suffix.lower() in (".md", ".markdown") else SOURCE_MAX
+        if self.cloud:
+            limit = VERCEL_MAX
         if length > limit:
             self.close_connection = True
-            return self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "TOO_LARGE",
-                               f"檔案超過 {limit // 1048576} MB 上限，未有轉換。")
+            label = "雲端版 4.5" if self.cloud else str(limit // 1048576)
+            return self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "TOO_LARGE", f"檔案超過 {label} MB 上限，未有轉換。")
         data = self.rfile.read(length)
         route = f"{Path(filename).suffix.lower()[1:].upper()} → {LABEL[target]}"
         started = time.monotonic()
