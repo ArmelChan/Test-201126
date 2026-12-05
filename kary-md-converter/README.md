@@ -79,6 +79,24 @@
 
 ---
 
+## 雲端版（Vercel，可選）
+
+同一介面另有雲端版，手機及電腦毋須 VPN、毋須同一 Wi-Fi 即可使用。**預設沒有部署**，要由擁有人在 Vercel 匯入本 repo 才會上線。
+
+| 項目 | 雲端版 | 本機版 |
+|---|---|---|
+| 檔案大小 | **4.5 MB 上限**（Vercel 函式上傳／回傳限制；輸出檔約 3.3 MB 以內） | 50 MB（Markdown 5 MB） |
+| 檔案去向 | **會上傳到 Vercel（香港 hkg1）**，在記憶體內處理，不儲存、不記錄檔名 | 不離開電腦 |
+| 引擎 | 純 Python 精簡引擎（`.claude/skills/kary-md-converter/scripts/kary_lite.py`），不需 Pandoc | MarkItDown ＋ Pandoc |
+| 介面 | 同一響應式介面；頂部顯示「檔案大小上限 4.5 MB」及「檔案會經雲端處理，請勿上傳機密資料」 | — |
+
+- 程式：repo 根目錄的 `kary_cloud/app.py`（Flask）、`pyproject.toml`、`vercel.json`、`.python-version`、`uv.lock`。
+- 部署：Vercel → Add New → Project → 匯入 `ArmelChan/Test-201126` → Framework 自動偵測為 Flask，Root Directory 保持 `./`，不需環境變數 → Deploy。
+- 條款：Vercel 免費 Hobby 方案只限個人或非商業用途；公司日常使用可能需要 Pro 方案。
+- 本機試行雲端版：`kary-md-converter/.venv/bin/pip install flask`，然後在 repo 根目錄執行 `kary-md-converter/.venv/bin/python -m kary_cloud.dev`。
+
+---
+
 ## 輸出規則
 
 | 路徑 | 規則 |
@@ -174,6 +192,7 @@ sudo bash tests/offline_check.sh
 - `tests/test_md_export.py`：MD → PDF／DOCX／XLSX、工作表命名、`00123`／`=1+1`、缺字型、缺 Pandoc、大小限制、不讀外部資源、不留暫存檔。
 - `tests/test_server.py`：只聽 127.0.0.1、只允許六條路徑、連接埠被佔用的提示、日誌不含檔名、可選 LAN 模式。
 - `tests/e2e_browser.cjs`：瀏覽器內走完六條路徑（需要 Node.js ＋ Playwright）；電腦 1280×800 及手機 390×844（觸控）各跑一次，每個畫面檢查沒有水平捲動破版，並測試裝置預覽切換。`KARY_VIEWPORTS=390x844` 只跑指定視窗。
+- `tests/test_cloud.py`：雲端版 API（六條路徑、4.5 MB 上限、雲端提示、跨站請求）。`KARY_SERVER=cloud node tests/e2e_browser.cjs` 以雲端版跑同一套 e2e。
 - `tests/test_skill.py`：Skill 的 `SKILL.md`（≤ 500 行、frontmatter 欄位符合 Agent Skills 規格）、zip 結構，以及 `scripts/convert.py` 用 repo 引擎及精簡引擎各跑六條路徑。
 - `tests/offline_check.sh`：在只有 loopback 的網絡命名空間（Linux）內啟動工具及瀏覽器，再跑 E2E。
 - 測試檔：`tests/fixtures/`（全部為非機密的自製內容），可直接拖入工具試用。

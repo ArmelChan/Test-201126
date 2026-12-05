@@ -3,6 +3,7 @@
 // 預設在兩個視窗各跑一次全套：電腦 1280×800、手機 390×844（觸控）。
 // 環境變數 KARY_VIEWPORTS：只跑指定視窗，例如 KARY_VIEWPORTS=390x844
 // 環境變數 KARY_URL：測試已在運行的伺服器（例如斷網測試）；未設定則自行啟動。
+// 環境變數 KARY_SERVER=cloud：改為啟動 Vercel 雲端版（kary_cloud，精簡引擎），並檢查雲端提示。
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const fs = require("fs");
@@ -13,12 +14,15 @@ const ROOT = path.resolve(__dirname, "..");
 const FIX = path.join(__dirname, "fixtures");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 const OUT = process.argv[2];
+const CLOUD = process.env.KARY_SERVER === "cloud";
 
 function startServer() {
   if (process.env.KARY_URL) return Promise.resolve({ proc: null, url: process.env.KARY_URL.replace(/\/?$/, "/") });
   return new Promise((resolve, reject) => {
     const port = String(18000 + Math.floor(Math.random() * 2000));
-    const proc = spawn(PY, ["app.py", "--port", port, "--no-browser"], { cwd: ROOT });
+    const proc = CLOUD
+      ? spawn(PY, ["-m", "kary_cloud.dev", "--port", port], { cwd: path.resolve(ROOT, "..") })
+      : spawn(PY, ["app.py", "--port", port, "--no-browser"], { cwd: ROOT });
     let out = "";
     proc.stdout.on("data", (d) => {
       out += d;
@@ -121,6 +125,20 @@ async function suite(browser, url, vp) {
       assert.ok(await page.isDisabled("#convert"));
       assert.match(await page.textContent("main"), /雙向轉檔不等於無損還原/);
       await page.evaluate(() => localStorage.removeItem("kary-sim"));
+    });
+
+    await step(CLOUD ? "雲端版：頂部顯示「檔案大小上限 4.5 MB」及「檔案會經雲端處理，請勿上傳機密資料」"
+                     : "本機版：不顯示雲端提示", async () => {
+      assert.equal(await page.isVisible("#cloudNotice"), CLOUD);
+      if (CLOUD) {
+        const t = await page.textContent("#cloudNotice");
+        assert.match(t, /檔案大小上限 4\.5 MB/);
+        assert.match(t, /檔案會經雲端處理，請勿上傳機密資料/);
+        const top = await page.$eval("#cloudNotice", (el) => el.getBoundingClientRect().top);
+        const step1 = await page.$eval(".steps", (el) => el.getBoundingClientRect().top);
+        assert.ok(top < step1, "提示要在選檔步驟上方");
+        assert.ok(!(await page.innerText("header")).includes("檔案不會傳往外部"));
+      }
     });
     await shot("ui_empty.png");
 
@@ -245,7 +263,7 @@ async function suite(browser, url, vp) {
 
     await step("超出大小限制的 MD：選檔時已拒絕", async () => {
       await page.setInputFiles("#file", { name: "大檔.md", mimeType: "text/markdown", buffer: Buffer.alloc(6 * 1024 * 1024, 0x61) });
-      assert.match(await page.textContent("#statusDetail"), /超過 Markdown\s+5 MB 上限/);
+      assert.match(await page.textContent("#statusDetail"), CLOUD ? /超過 Markdown\s+4\.5 MB 上限/ : /超過 Markdown\s+5 MB 上限/);
       assert.ok(await page.isDisabled("#convert"));
     });
 

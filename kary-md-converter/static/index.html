@@ -45,6 +45,16 @@
                           border: 10px solid #20242c; border-radius: 34px; background: var(--bg); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
   .stage.desktop .device { max-width: 1280px; border: 1px solid var(--line); border-radius: 10px; }
   .only-touch { display: none; }
+  /* 雲端版（Vercel）：html[data-mode="cloud"] 時顯示雲端提示，隱藏本機字眼 */
+  .cloud-only { display: none; }
+  html[data-mode="cloud"] .cloud-only { display: block; }
+  html[data-mode="cloud"] span.cloud-only { display: inline; }
+  html[data-mode="cloud"] .local-only { display: none; }
+  .cloudnotice { margin: 0; padding: 10px 14px; border-radius: var(--radius); background: var(--warn-soft);
+                 border: 1px solid var(--warn); font-size: 14px; }
+  .cloudnotice ul { margin: 0; padding-left: 20px; }
+  .cloudnotice li { font-weight: 700; }
+  .cloudnotice li + li { margin-top: 2px; }
   @media (max-width: 700px) { .simbar { display: none; } }
 
   header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
@@ -174,8 +184,16 @@
 <main>
   <header>
     <h1>KARY Markdown 轉檔工具</h1>
-    <span class="privacy">本機轉換 · 檔案不會傳往外部 · 不需要登入或網絡</span>
+    <span class="privacy local-only">本機轉換 · 檔案不會傳往外部 · 不需要登入或網絡</span>
+    <span class="privacy cloud-only">雲端版 · 不需要登入 · 不會儲存檔案</span>
   </header>
+
+  <div class="cloudnotice cloud-only" id="cloudNotice" role="note" aria-label="雲端版提示">
+    <ul>
+      <li>檔案大小上限 4.5 MB</li>
+      <li>檔案會經雲端處理，請勿上傳機密資料</li>
+    </ul>
+  </div>
 
   <div class="banner" id="banner" role="alert"></div>
 
@@ -226,7 +244,8 @@
     </div>
   </section>
 
-  <footer>來源檔 → Markdown：Microsoft MarkItDown · Markdown → PDF／Word／Excel：Pandoc ＋ reportlab ＋ openpyxl · 全部在本機執行</footer>
+  <footer class="local-only">來源檔 → Markdown：Microsoft MarkItDown · Markdown → PDF／Word／Excel：Pandoc ＋ reportlab ＋ openpyxl · 全部在本機執行</footer>
+  <footer class="cloud-only">雲端版：pdfplumber · python-docx · openpyxl · reportlab（Vercel，記憶體內處理，不儲存檔案）· 機密文件請用本機版</footer>
 </main>
 </div>
 </div>
@@ -251,6 +270,7 @@
   let file = null, result = null, requestId = 0;
 
   const $ = (id) => document.getElementById(id);
+  const CLOUD = document.documentElement.dataset.mode === "cloud";
   const drop = $("drop"), input = $("file"), status = $("status"), preview = $("preview");
   const convertBtn = $("convert"), warnList = $("warnings"), toast = $("toast");
 
@@ -319,7 +339,7 @@
     let problem = null;
     if (!routes[e]) problem = LEGACY[e] || `不支援「${e || "無副檔名"}」。只接受 PDF、DOCX、XLSX 或 Markdown（.md）。`;
     else if (f.size === 0) problem = "檔案是空的（0 bytes）。";
-    else if (f.size > (isMd(e) ? limits.md_mb : limits.source_mb) * 1048576)
+    else if (f.size > (limits.max_bytes || (isMd(e) ? limits.md_mb : limits.source_mb) * 1048576))
       problem = `檔案 ${mb(f.size)}，超過${isMd(e) ? " Markdown " : ""} ${isMd(e) ? limits.md_mb : limits.source_mb} MB 上限。`;
     if (problem) {
       file = null; $("chosen").classList.remove("show"); renderFormats();
@@ -358,11 +378,14 @@
         headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(f.name), "X-Target": target },
         body: f,
       });
-      body = await res.json();
+      if (res.status === 413 && !(res.headers.get("content-type") || "").includes("json"))
+        body = { ok: false, code: "TOO_LARGE", message: "檔案超過雲端版 4.5 MB 上限，未有轉換。" };
+      else body = await res.json();
     } catch (err) {
       if (myId !== requestId) return;
       updateConvertButton();
-      return setStatus("err", "未能連接本機轉檔程式", "請確認啟動工具時開啟的視窗仍在運行，然後重新整理此頁。");
+      return CLOUD ? setStatus("err", "未能連接雲端轉檔服務", "請檢查網絡連線後重新整理此頁。")
+        : setStatus("err", "未能連接本機轉檔程式", "請確認啟動工具時開啟的視窗仍在運行，然後重新整理此頁。");
     }
     if (myId !== requestId) return;
     updateConvertButton();
@@ -456,7 +479,7 @@
     }
     renderFormats();
   }).catch(() => {
-    const b = $("banner"); b.textContent = "未能連接本機轉檔程式，請重新執行啟動檔。"; b.classList.add("show");
+    const b = $("banner"); b.textContent = CLOUD ? "未能連接雲端轉檔服務，請檢查網絡後重新整理。" : "未能連接本機轉檔程式，請重新執行啟動檔。"; b.classList.add("show");
   });
   renderFormats();
 })();
