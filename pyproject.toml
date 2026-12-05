@@ -1,0 +1,15 @@
+# Vercel 雲端版（kary_cloud）設定。本機版的依賴在 kary-md-converter/requirements.txt，與此無關。
+[project]
+name = "kary-md-converter-cloud"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "flask==3.1.3",
+    "pdfplumber==0.11.11",
+    "python-docx==1.2.0",
+    "openpyxl==3.1.5",
+    "reportlab==5.1.2",
+]
+
+[tool.vercel]
+entrypoint = "kary_cloud.app:app"

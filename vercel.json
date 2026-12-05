@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "regions": [
+    "hkg1"
+  ],
+  "functions": {
+    "kary_cloud/app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{kary-md-converter/tests/**,kary-md-converter/fonts/**,kary-md-converter/dist/**,kary-md-converter/assets/**,kary-md-converter/tools/**,**/__pycache__/**}"
+    }
+  }
+}
