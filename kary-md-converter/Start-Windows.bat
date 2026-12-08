@@ -1,10 +1,10 @@
 @echo off
-rem KARY Markdown Converter - Windows launcher (double-click, or: Start-Windows.bat --port 8766)
+rem DocuMD Converter - Windows launcher (double-click, or: Start-Windows.bat --port 8766)
 rem First run, or after requirements.txt changes: installs dependencies into .venv (needs internet).
 rem Daily conversion afterwards needs no internet.
 setlocal
 cd /d "%~dp0"
-title KARY Markdown Converter
+title DocuMD Converter
 
 set "VENV=%~dp0.venv"
 set "VPY=%VENV%\Scripts\python.exe"

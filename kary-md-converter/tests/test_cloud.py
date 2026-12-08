@@ -40,12 +40,14 @@ def test_page_is_cloud_mode_with_notices(client):
     assert r.status_code == 200 and 'data-mode="cloud"' in html
     assert "檔案大小上限 4.5 MB" in html and "檔案會經雲端處理，請勿上傳機密資料" in html
     assert "@font-face" not in html                                  # 不載入 7 MB 字型
+    assert "<title>DocuMD 文件雙向轉檔</title>" in html and "KARY" not in html
     assert "default-src 'none'" in r.headers["Content-Security-Policy"]
 
 
 def test_health(client):
     h = client.get("/api/health").get_json()
     assert h["mode"] == "cloud" and h["limits"]["max_bytes"] == MAX_BYTES == 4_500_000
+    assert h["app"] == "DocuMD 文件雙向轉檔"
     assert all(c["ok"] for c in h["capabilities"].values())
 
 
@@ -87,3 +89,11 @@ def test_size_limit(client):
 def test_cross_origin_rejected(client):
     assert post(client, "兩個表格.md", "xlsx", Origin="https://evil.example").status_code == 403
     assert post(client, "兩個表格.md", "xlsx", Origin="http://localhost").get_json()["ok"]
+
+
+@pytest.mark.parametrize("name", ["報告.MD", "貼上內容.md", "Notes.Markdown"])
+def test_md_uppercase_and_pasted_names(client, name):
+    stem = name.rsplit(".", 1)[0]
+    for target in ["pdf", "docx", "xlsx"]:
+        j = post(client, name, target, data=(FIX / "兩個表格.md").read_bytes()).get_json()
+        assert j["ok"] and j["output_filename"] == f"{stem}.{target}", (name, target, j)

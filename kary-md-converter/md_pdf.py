@@ -396,7 +396,7 @@ def md_to_pdf(text: str, stem: str) -> ExportResult:
         canvas.restoreState()
 
     doc = Doc(buf, pagesize=A4, leftMargin=margin, rightMargin=margin, topMargin=margin, bottomMargin=20 * mm,
-              title=title, author="", subject="", creator="KARY Markdown 轉檔工具", invariant=1)
+              title=title, author="", subject="", creator="DocuMD 文件雙向轉檔", invariant=1)
     renderer = _Renderer(doc.width - 12)  # Frame 左右各有 6pt 內距
     renderer.esc(title)
     story = _flatten(renderer.blocks(ast["blocks"]))
