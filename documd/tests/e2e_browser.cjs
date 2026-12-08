@@ -362,6 +362,19 @@ async function suite(browser, url, vp) {
       assert.equal(buf.subarray(0, 2).toString(), "PK");
     });
 
+    await step("轉檔途中修改貼上內容：舊的回應不會顯示成下載", async () => {
+      await page.route("**/api/convert", async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
+      await page.check('input[value="pdf"]');
+      await page.click("#convert");
+      await page.waitForFunction(() => document.getElementById("status").classList.contains("busy"));
+      await page.fill("#pasteText", PASTE + "\n新增一行。\n");
+      await page.waitForTimeout(2000);
+      await page.unroute("**/api/convert");
+      assert.ok(!(await visible(page, "#fileResult")), "舊回應不應顯示下載");
+      assert.ok(!(await visible(page, "#status")), "狀態應已清除");
+      assert.ok(!(await page.isDisabled("#convert")), "可以重新轉檔");
+    });
+
     await step("貼上沒有表格的 Markdown → XLSX：提示，不產生檔案；修改內容會清除舊結果", async () => {
       await page.fill("#pasteName", "");
       await page.fill("#pasteText", "# 只有文字\n\n沒有任何表格。\n");

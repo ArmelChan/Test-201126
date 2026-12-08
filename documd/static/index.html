@@ -514,7 +514,9 @@
   $("modePaste").addEventListener("click", () => setSource("paste"));
   pasteText.addEventListener("input", () => {
     $("pasteCount").textContent = `${pasteText.value.length.toLocaleString()} 字元`;
-    if (result) { clearResult(); hideStatus(); setWarnings([]); }  // 內容改了，舊結果不再對應
+    if (result || status.classList.contains("busy")) {  // 內容改了：舊結果及仍在等候的轉換都不再對應
+      requestId++; clearResult(); hideStatus(); setWarnings([]);
+    }
     updateConvertButton();
   });
 
