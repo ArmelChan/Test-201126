@@ -103,11 +103,11 @@ def test_md_without_table_to_xlsx_is_refused(server):
     assert res.status == 422 and body["code"] == "NO_TABLE" and "file_b64" not in body
 
 
-def _post_headers_only(server, name, target, length):
+def _post_headers_only(server, name, target, length, host=None):
     """只送出標頭（宣稱的檔案大小），確認伺服器在讀取內容前已拒絕。"""
     port = server.server_address[1]
     with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
-        s.sendall((f"POST /api/convert HTTP/1.1\r\nHost: localhost:{port}\r\nX-Filename: {quote(name)}\r\n"
+        s.sendall((f"POST /api/convert HTTP/1.1\r\nHost: {host or f'localhost:{port}'}\r\nX-Filename: {quote(name)}\r\n"
                    f"X-Target: {target}\r\nContent-Length: {length}\r\n\r\n").encode())
         raw = b""
         while chunk := s.recv(65536):
@@ -200,3 +200,66 @@ def test_port_in_use_prints_instructions_and_does_not_switch(capsys):
     out = capsys.readouterr().out
     assert f"連接埠 {port} 已被其他程式佔用" in out and f"--port {port + 1}" in out
     assert "已啟動" not in out
+
+
+# ---------------------------------------------------------------- Vercel（以 kary-md-converter 作 Root Directory 部署）
+
+VERCEL_ENV = {"VERCEL": "1", "VERCEL_URL": "test-201126-abc123-armelchans-projects.vercel.app",
+              "VERCEL_PROJECT_PRODUCTION_URL": "test-201126.vercel.app",
+              "VERCEL_BRANCH_URL": "test-201126-git-main-armelchans-projects.vercel.app"}
+
+
+@pytest.fixture()
+def vercel_server(monkeypatch):
+    for k, v in VERCEL_ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(app.Handler, "cloud", True)
+    with running() as httpd:
+        yield httpd
+
+
+def test_vercel_hosts_from_env():
+    hosts = app.vercel_hosts({"VERCEL_URL": "https://Preview-1.vercel.app/", "VERCEL_BRANCH_URL": ""})
+    assert hosts == {"preview-1.vercel.app", "test-201126.vercel.app"}
+
+
+@pytest.mark.parametrize("host", [VERCEL_ENV["VERCEL_URL"], "test-201126.vercel.app",
+                                  VERCEL_ENV["VERCEL_BRANCH_URL"], "TEST-201126.vercel.app"])
+def test_vercel_accepts_deployment_hosts(vercel_server, host):
+    res, body = request(vercel_server, "GET", "/", host=host)
+    html = body.decode("utf-8")
+    assert res.status == 200 and '<html lang="zh-HK" data-mode="cloud">' in html and "@font-face" not in html
+    health = json.loads(request(vercel_server, "GET", "/api/health", host=host)[1])
+    assert health["mode"] == "cloud" and health["limits"]["max_bytes"] == 4_500_000
+
+
+def test_vercel_accepts_forwarded_host(vercel_server):
+    res, _ = request(vercel_server, "GET", "/", host="internal-lambda", headers={"X-Forwarded-Host": "test-201126.vercel.app"})
+    assert res.status == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "localhost", "test-201126.vercel.app.evil.example"])
+def test_vercel_rejects_other_hosts(vercel_server, host):
+    res, body = request(vercel_server, "GET", "/", host=host)
+    assert res.status == 403 and json.loads(body)["code"] == "FORBIDDEN"
+
+
+def test_vercel_convert_https_origin_and_limit(vercel_server):
+    host = "test-201126.vercel.app"
+    res, j = convert(vercel_server, "兩個表格.md", "xlsx", host=host, headers={"Origin": f"https://{host}"})
+    assert res.status == 200 and j["ok"]
+    res, j = convert(vercel_server, "兩個表格.md", "xlsx", host=host, headers={"Origin": "https://evil.example"})
+    assert res.status == 403
+    status, j = _post_headers_only(vercel_server, "大.pdf", "md", 4_500_001, host=host)
+    assert status == 413 and j["code"] == "TOO_LARGE" and "4.5 MB" in j["message"]
+
+
+def test_local_mode_host_check_unchanged(monkeypatch):
+    for k, v in VERCEL_ENV.items():
+        monkeypatch.setenv(k, v)                      # 環境變數存在，但本機模式（cloud=False）不受影響
+    monkeypatch.setattr(app.Handler, "cloud", False)
+    with running() as httpd:
+        assert request(httpd, "GET", "/", host="test-201126.vercel.app")[0].status == 403
+        res, body = request(httpd, "GET", "/")
+        assert res.status == 200 and b'<html lang="zh-HK">' in body and b"@font-face" in body
+        assert "mode" not in json.loads(request(httpd, "GET", "/api/health")[1])
