@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KARY Markdown 轉檔</title>
+<title>DocuMD 文件雙向轉檔</title>
+<meta name="application-name" content="DocuMD 文件雙向轉檔">
+<meta name="apple-mobile-web-app-title" content="DocuMD">
+<meta name="description" content="DocuMD 文件雙向轉檔：PDF、Word、Excel 轉 Markdown；Markdown（上載或直接貼上）轉 PDF、Word、Excel。">
 <style>
   @font-face { font-family: "KaryHK"; src: url("/fonts/NotoSansHK-Regular.ttf") format("truetype"); font-display: swap; }
   :root {
@@ -73,6 +76,18 @@
   .drop .hint { color: var(--muted); font-size: 13px; }
   .drop .pick { color: var(--accent); text-decoration: underline; }
   .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .modes { display: flex; gap: 6px; margin: 0 0 10px; }
+  .modes button { flex: 1 1 0; min-height: 40px; }
+  .modes button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); font-weight: 700; }
+  .pane[hidden] { display: none; }
+  textarea.paste { min-height: 190px; height: 190px; border: 1px solid var(--line); border-radius: var(--radius);
+                   white-space: pre-wrap; font-size: 14px; }
+  textarea.paste:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .pastebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .pastebar input { flex: 1 1 160px; min-width: 0; font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--line);
+                    border-radius: 8px; background: var(--panel); color: var(--text); }
+  .pastebar .count { margin-left: auto; font-family: var(--mono); }
+  .dlhint { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: 12.5px; }
   .chosen { display: none; margin-top: 10px; font-size: 14px; word-break: break-all; }
   .chosen.show { display: block; }
   .chosen b { font-family: var(--mono); font-weight: 600; }
@@ -152,6 +167,9 @@
     .drop .pick { display: inline-block; padding: 10px 18px; border-radius: 10px; background: var(--accent); color: var(--accent-text);
                   text-decoration: none; font-weight: 700; font-size: 16px; }
     .formats { grid-template-columns: minmax(0, 1fr); }
+    .modes button { min-height: 44px; font-size: 15px; }
+    textarea.paste, .pastebar input { font-size: 16px; }  /* iOS：少於 16px 會在輸入時自動放大頁面 */
+    textarea.paste { min-height: 160px; height: 34vh; }
     .fmt { min-height: 52px; align-items: center; padding: 10px 12px; }
     .fmt input { margin-top: 0; width: 20px; height: 20px; flex: none; }
     .actions { position: sticky; bottom: 0; z-index: 5; margin: 12px -12px -12px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
@@ -183,7 +201,7 @@
 <div class="device" id="device">
 <main>
   <header>
-    <h1>KARY Markdown 轉檔工具</h1>
+    <h1>DocuMD 文件雙向轉檔</h1>
     <span class="privacy local-only">本機轉換 · 檔案不會傳往外部 · 不需要登入或網絡</span>
     <span class="privacy cloud-only">雲端版 · 不需要登入 · 不會儲存檔案</span>
   </header>
@@ -199,13 +217,29 @@
 
   <div class="steps">
   <section class="card" aria-labelledby="s1">
-    <h2 id="s1"><span class="n">1</span>選擇檔案</h2>
+    <h2 id="s1"><span class="n">1</span>選擇檔案或貼上 Markdown</h2>
+    <div class="modes" role="tablist" aria-label="輸入方式">
+      <button type="button" role="tab" id="modeFile" aria-selected="true" aria-controls="filePane">上載檔案</button>
+      <button type="button" role="tab" id="modePaste" aria-selected="false" aria-controls="pastePane">貼上 Markdown</button>
+    </div>
+    <div class="pane" id="filePane" role="tabpanel" aria-labelledby="modeFile">
     <label class="drop" id="drop">
-      <input type="file" id="file" accept=".pdf,.docx,.xlsx,.md,.markdown">
+      <input type="file" id="file" accept=".pdf,.docx,.xlsx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/markdown,text/x-markdown,text/plain">
       <strong><span class="only-drag">拖放 </span>PDF、Word（.docx）、Excel（.xlsx）或 Markdown（.md）<span class="only-drag">到這裡</span></strong>
       <span class="hint"><span class="only-drag">或 </span><span class="pick">按此選擇檔案</span><br class="only-touch"><span class="only-drag"> · </span>一次一個檔案 · PDF／DOCX／XLSX 上限 <span id="srcmb">50</span> MB · Markdown 上限 <span id="mdmb">5</span> MB</span>
     </label>
     <div class="chosen" id="chosen" aria-live="polite"></div>
+    </div>
+    <div class="pane" id="pastePane" role="tabpanel" aria-labelledby="modePaste" hidden>
+      <textarea id="pasteText" class="paste" spellcheck="false" aria-label="貼上 Markdown 文字"
+        placeholder="在此貼上 Markdown，例如：&#10;# 門市報告&#10;&#10;| 編號 | 門市 |&#10;|---|---|&#10;| 00123 | 屯門 |"></textarea>
+      <div class="pastebar">
+        <label for="pasteName">輸出檔名</label>
+        <input type="text" id="pasteName" maxlength="80" autocomplete="off" placeholder="留空：用第一個標題">
+        <span class="count" id="pasteCount" aria-live="polite">0 字元</span>
+      </div>
+      <p class="notice">貼上的內容會當作 Markdown（UTF-8），可轉成 PDF、Word 或 Excel；毋須先儲存 .md 檔。</p>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="s2">
@@ -241,11 +275,12 @@
     <div class="fileresult">
       <span class="name" id="fileName"></span>
       <button type="button" class="primary" id="downloadFile">下載</button>
+      <p class="dlhint">如按「下載」沒有反應（例如在 WhatsApp、WeChat 等 App 內置瀏覽器），請改用 Chrome 或 Safari 開啟本頁再試。</p>
     </div>
   </section>
 
-  <footer class="local-only">來源檔 → Markdown：Microsoft MarkItDown · Markdown → PDF／Word／Excel：Pandoc ＋ reportlab ＋ openpyxl · 全部在本機執行</footer>
-  <footer class="cloud-only">雲端版：pdfplumber · python-docx · openpyxl · reportlab（Vercel，記憶體內處理，不儲存檔案）· 機密文件請用本機版</footer>
+  <footer class="local-only">DocuMD · 來源檔 → Markdown：Microsoft MarkItDown · Markdown → PDF／Word／Excel：Pandoc ＋ reportlab ＋ openpyxl · 全部在本機執行</footer>
+  <footer class="cloud-only">DocuMD 雲端版：檔案在 Vercel 雲端函式的記憶體內處理，不儲存檔案 · 機密文件請用本機版</footer>
 </main>
 </div>
 </div>
@@ -262,20 +297,37 @@
     ".doc": "舊版 Word（.doc）暫不支援，請在 Word「另存新檔」為 .docx 再轉換。",
     ".xls": "舊版 Excel（.xls）暫不支援，請在 Excel「另存新檔」為 .xlsx 再轉換。",
     ".xlsm": "含巨集的 Excel（.xlsm）暫不支援，請另存為 .xlsx 再轉換。",
-    ".txt": "文字檔請先把副檔名改為 .md（內容須為 Markdown、UTF-8 編碼）。",
+    ".txt": "文字檔（.txt）不可直接上載：請按上方「貼上 Markdown」，把內容貼上後轉換；或把副檔名改為 .md。",
   };
   let routes = { ".pdf": ["md"], ".docx": ["md"], ".xlsx": ["md"], ".md": ["pdf", "docx", "xlsx"], ".markdown": ["pdf", "docx", "xlsx"] };
   let caps = { md: { ok: true }, pdf: { ok: true }, docx: { ok: true }, xlsx: { ok: true } };
   let limits = { source_mb: 50, md_mb: 5 };
-  let file = null, result = null, requestId = 0;
+  let file = null, result = null, requestId = 0, source = "file";
 
   const $ = (id) => document.getElementById(id);
   const CLOUD = document.documentElement.dataset.mode === "cloud";
   const drop = $("drop"), input = $("file"), status = $("status"), preview = $("preview");
   const convertBtn = $("convert"), warnList = $("warnings"), toast = $("toast");
+  const pasteText = $("pasteText"), pasteName = $("pasteName");
 
   const ext = (name) => { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); };
   const isMd = (e) => e === ".md" || e === ".markdown";
+  const utf8Size = (text) => new Blob([text]).size;
+  const pasting = () => source === "paste";
+  const pastedReady = () => pasteText.value.trim().length > 0;
+  const activeExt = () => pasting() ? ".md" : (file ? ext(file.name) : "");
+  const hasInput = () => pasting() ? pastedReady() : !!file;
+
+  // 貼上模式的檔名：用戶自訂 → 第一個標題 → 「貼上內容」；去除檔名不接受的字元
+  function pasteFilename() {
+    const clean = (t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().replace(/\.(md|markdown|txt)$/i, "").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 60).trim();
+    let stem = clean(pasteName.value);
+    if (!stem) {
+      const m = pasteText.value.match(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/m);
+      stem = m ? clean(m[1].replace(/[*_`~\[\]]/g, "")) : "";
+    }
+    return (stem || "貼上內容") + ".md";
+  }
   const mb = (n) => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
 
   function setStatus(kind, title, detail = "") {
@@ -298,7 +350,7 @@
 
   function renderFormats() {
     const box = $("formats"); box.innerHTML = "";
-    const e = file ? ext(file.name) : "";
+    const e = activeExt();
     const valid = routes[e] || [];
     let firstEnabled = null;
     for (const [key, info] of Object.entries(TARGETS)) {
@@ -313,8 +365,8 @@
       const text = document.createElement("span");
       const t = document.createElement("div"); t.className = "t"; t.textContent = info.label;
       const d = document.createElement("div"); d.className = "d";
-      d.textContent = !file ? info.desc
-        : !enabledByType ? (isMd(e) ? "Markdown 不可轉成 Markdown" : `${e.slice(1).toUpperCase()} 只可轉成 Markdown`)
+      d.textContent = !e ? info.desc
+        : !enabledByType ? (pasting() ? "貼上的內容已是 Markdown" : isMd(e) ? "Markdown 不可轉成 Markdown" : `${e.slice(1).toUpperCase()} 只可轉成 Markdown`)
         : !cap.ok ? `暫不可用：${cap.reason}` : info.desc;
       text.append(t, d); label.append(radio, text); box.appendChild(label);
       radio.addEventListener("change", updateConvertButton);
@@ -324,14 +376,35 @@
   }
 
   function selectedTarget() { const r = document.querySelector('input[name="target"]:checked'); return r ? r.value : null; }
+  function pasteProblem() {
+    if (!pasting() || !pastedReady()) return null;
+    const size = utf8Size(pasteText.value), max = limits.max_bytes || limits.md_mb * 1048576;
+    return size > max ? `貼上的內容 ${mb(size)}，超過 Markdown ${limits.md_mb} MB 上限。` : null;
+  }
   function updateConvertButton() {
-    const t = selectedTarget();
-    convertBtn.disabled = !file || !t;
-    $("convertHint").textContent = !file ? "請先選擇檔案。" : !t ? "請選擇輸出格式。" : `將轉成 ${TARGETS[t].label}`;
+    const t = selectedTarget(), tooBig = pasteProblem();
+    convertBtn.disabled = !hasInput() || !t || !!tooBig;
+    $("convertHint").textContent = tooBig ? tooBig
+      : !hasInput() ? (pasting() ? "請先貼上 Markdown 文字。" : "請先選擇檔案。")
+      : !t ? "請選擇輸出格式。" : `將轉成 ${TARGETS[t].label}`;
+  }
+
+  // 輸入方式：上載檔案／貼上 Markdown 文字
+  function setSource(next) {
+    if (next === source) return;
+    source = next;
+    requestId++;  // 取消仍在等候的舊結果
+    clearResult(); hideStatus(); setWarnings([]);
+    for (const [btn, pane, on] of [[$("modeFile"), $("filePane"), next === "file"], [$("modePaste"), $("pastePane"), next === "paste"]]) {
+      btn.setAttribute("aria-selected", String(on)); pane.hidden = !on;
+    }
+    renderFormats();
+    if (next === "paste") pasteText.focus();
   }
 
   function choose(files) {
     if (!files || !files.length) return;
+    setSource("file");
     requestId++;  // 取消仍在等候的舊結果
     clearResult(); hideStatus();
     const notes = files.length > 1 ? [`一次只可轉換一個檔案，已選第一個：${files[0].name}`] : [];
@@ -366,8 +439,11 @@
 
   async function run() {
     const target = selectedTarget();
-    if (!file || !target) return;
-    const myId = ++requestId, f = file;
+    if (!hasInput() || !target || pasteProblem()) return;
+    const myId = ++requestId;
+    const f = pasting()
+      ? { name: pasteFilename(), body: new Blob([pasteText.value], { type: "text/markdown;charset=utf-8" }) }
+      : { name: file.name, body: file };
     clearResult(); setWarnings([]);
     convertBtn.disabled = true;
     setStatus("busy", `轉檔中：${f.name} → ${TARGETS[target].label}`, "大型檔案可能需要數十秒。");
@@ -376,7 +452,7 @@
       const res = await fetch("/api/convert", {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(f.name), "X-Target": target },
-        body: f,
+        body: f.body,
       });
       if (res.status === 413 && !(res.headers.get("content-type") || "").includes("json"))
         body = { ok: false, code: "TOO_LARGE", message: "檔案超過雲端版 4.5 MB 上限，未有轉換。" };
@@ -391,6 +467,7 @@
     updateConvertButton();
     if (!body.ok) {
       if (body.code === "NO_TEXT") return setStatus("notext", body.message, `檔案：${f.name}（沒有產生 Markdown）`);
+      if (body.code === "NO_TABLE") return setStatus("notext", "沒有表格，未產生 Excel 檔", `${body.message}可改轉 PDF 或 Word。`);
       return setStatus("err", "轉檔失敗，沒有產生檔案", body.message || "未知錯誤");
     }
     if (body.target === "md") {
@@ -417,7 +494,7 @@
     const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);  // 手機瀏覽器可能較遲才讀取檔案
   }
 
   // 拖放（整頁都可放；防止瀏覽器直接開啟檔案）
@@ -433,6 +510,13 @@
   });
   input.addEventListener("change", () => { choose(Array.from(input.files)); input.value = ""; });
   convertBtn.addEventListener("click", run);
+  $("modeFile").addEventListener("click", () => setSource("file"));
+  $("modePaste").addEventListener("click", () => setSource("paste"));
+  pasteText.addEventListener("input", () => {
+    $("pasteCount").textContent = `${pasteText.value.length.toLocaleString()} 字元`;
+    if (result) { clearResult(); hideStatus(); setWarnings([]); }  // 內容改了，舊結果不再對應
+    updateConvertButton();
+  });
 
   $("copy").addEventListener("click", async () => {
     if (!result || result.kind !== "md") return;

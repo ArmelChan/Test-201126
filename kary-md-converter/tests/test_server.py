@@ -62,7 +62,9 @@ def test_default_binds_loopback_only():
 
 def test_index_page_is_self_contained(server):
     res, body = request(server, "GET", "/")
-    assert res.status == 200 and "KARY Markdown 轉檔工具".encode() in body
+    html = body.decode("utf-8")
+    assert res.status == 200 and "<title>DocuMD 文件雙向轉檔</title>" in html and "<h1>DocuMD 文件雙向轉檔</h1>" in html
+    assert "KARY" not in html                                        # 品牌已統一為 DocuMD
     csp = res.getheader("Content-Security-Policy")
     assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "font-src 'self'" in csp
     assert b"http://" not in body and b"https://" not in body  # 不引用任何外部資源 / CDN
@@ -71,9 +73,18 @@ def test_index_page_is_self_contained(server):
     assert res.status == 200 and len(font) > 1_000_000
 
 
+def test_page_accepts_md_from_any_picker_and_has_paste_mode(server):
+    html = request(server, "GET", "/")[1].decode("utf-8")
+    accept = html.split('id="file" accept="', 1)[1].split('"', 1)[0].split(",")
+    for item in [".md", ".markdown", "text/markdown", "text/plain", ".pdf", ".docx", ".xlsx"]:
+        assert item in accept, item                                  # 手機選檔器不會把 .md 灰掉
+    assert 'id="pasteText"' in html and "貼上 Markdown</button>" in html
+
+
 def test_health_lists_routes_and_capabilities(server):
     res, body = request(server, "GET", "/api/health")
     h = json.loads(body)
+    assert h["app"] == "DocuMD 文件雙向轉檔" == app.APP_NAME
     assert h["routes"][".md"] == ["pdf", "docx", "xlsx"] and h["routes"][".pdf"] == ["md"]
     assert all(c["ok"] for c in h["capabilities"].values())
 
@@ -263,3 +274,49 @@ def test_local_mode_host_check_unchanged(monkeypatch):
         res, body = request(httpd, "GET", "/")
         assert res.status == 200 and b'<html lang="zh-HK">' in body and b"@font-face" in body
         assert "mode" not in json.loads(request(httpd, "GET", "/api/health")[1])
+
+
+def test_vercel_md_to_pdf_docx_xlsx_cjk_and_uppercase_ext(vercel_server):
+    """雲端模式（Vercel 以 app.py 運行）：MD → PDF／Word／Excel，含繁中、表格、大寫副檔名及「貼上」檔名。"""
+    import io
+
+    import openpyxl
+    import pdfplumber
+    from docx import Document
+
+    host = "test-201126.vercel.app"
+    text = (FIX / "兩個表格.md").read_bytes()
+    for name in ["報告.MD", "貼上內容.md", "Notes.Markdown"]:
+        stem = name.rsplit(".", 1)[0]
+        for target in ["pdf", "docx", "xlsx"]:
+            res, j = convert(vercel_server, name, target, data=text, host=host, headers={"Origin": f"https://{host}"})
+            assert res.status == 200 and j["ok"] and j["output_filename"] == f"{stem}.{target}", (name, target, j)
+            assert not [w for w in j["warnings"] if "字型" in w or "方格" in w]   # 沒有缺字（方格）提示
+            data = base64.b64decode(j["file_b64"])
+            if target == "pdf":
+                with pdfplumber.open(io.BytesIO(data)) as pdf:
+                    assert "門市目標" in pdf.pages[0].extract_text()
+                    assert all("NotoSansHK" in f or "KaryHK" in f for f in {c["fontname"] for c in pdf.pages[0].chars})
+            elif target == "docx":
+                assert len(Document(io.BytesIO(data)).tables) == 2
+            else:
+                ws = openpyxl.load_workbook(io.BytesIO(data))["門市目標"]
+                assert ws["A2"].value == "00123" and ws["D2"].value == "=1+1" and ws["D2"].data_type == "s"
+
+
+def test_vercel_no_table_prompt_and_no_file(vercel_server):
+    host = "test-201126.vercel.app"
+    res, j = convert(vercel_server, "沒有表格.md", "xlsx", host=host, headers={"Origin": f"https://{host}"})
+    assert res.status == 422 and j["code"] == "NO_TABLE" and "沒有表格" in j["message"] and "file_b64" not in j
+
+
+def test_vercel_origin_scheme(vercel_server, monkeypatch):
+    host = "test-201126.vercel.app"
+    res, _ = convert(vercel_server, "兩個表格.md", "xlsx", host=host, headers={"Origin": f"http://{host}"})
+    assert res.status == 403                                          # 公開網址只接受 https 頁面
+    port = vercel_server.server_address[1]
+    monkeypatch.setenv("VERCEL_URL", "localhost")                     # 本機模擬 Vercel（e2e 用）：http://localhost 可用
+    res, j = convert(vercel_server, "兩個表格.md", "xlsx", headers={"Origin": f"http://localhost:{port}"})
+    assert res.status == 200 and j["ok"]
+    res, _ = convert(vercel_server, "兩個表格.md", "xlsx", headers={"Origin": f"http://evil.example:{port}"})
+    assert res.status == 403

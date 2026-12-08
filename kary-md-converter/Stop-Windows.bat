@@ -1,5 +1,5 @@
 @echo off
-rem Stop the KARY Markdown Converter. Usage: Stop-Windows.bat [port]   (default 8765)
+rem Stop the DocuMD Converter. Usage: Stop-Windows.bat [port]   (default 8765)
 rem You can also simply close the converter window or press Ctrl+C in it.
 setlocal
 cd /d "%~dp0"

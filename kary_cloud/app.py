@@ -1,4 +1,4 @@
-"""KARY Markdown 轉檔：Vercel 雲端版。
+"""DocuMD 文件雙向轉檔（前稱 KARY Markdown 轉檔）：Vercel 雲端版。
 
 - 網頁：沿用 kary-md-converter/static/index.html（響應式介面），以 data-mode="cloud" 顯示雲端提示。
 - 引擎：.claude/skills/kary-md-converter/scripts/kary_lite.py（pdfplumber、python-docx、openpyxl、reportlab），
@@ -24,7 +24,7 @@ sys.path.insert(0, str(ENGINE))
 
 import kary_lite  # noqa: E402
 
-APP_NAME = "KARY Markdown 轉檔工具（雲端版）"
+APP_NAME = "DocuMD 文件雙向轉檔"
 MAX_BYTES = 4_500_000            # Vercel 函式請求上限 4.5 MB
 MAX_RESPONSE = 4_400_000         # 回應亦限 4.5 MB（JSON + base64），預留標頭空間
 ROUTES = kary_lite.ROUTES

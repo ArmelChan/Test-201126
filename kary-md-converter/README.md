@@ -1,6 +1,7 @@
-# KARY Markdown 轉檔工具 v2
+# DocuMD 文件雙向轉檔 v2（前稱 KARY Markdown 轉檔工具）
 
 在自己電腦的瀏覽器內轉檔：**選檔 → 選輸出格式 → 轉檔 → 下載**。
+Markdown 亦可不用 .md 檔：步驟 1 按「貼上 Markdown」，把文字貼上後直接轉成 PDF、Word 或 Excel（輸出檔名預設取第一個標題，可自訂）。
 
 | 來源 | 輸出 | 引擎（全部在本機執行） |
 |---|---|---|
@@ -193,7 +194,8 @@ sudo bash tests/offline_check.sh
 - `tests/test_md_export.py`：MD → PDF／DOCX／XLSX、工作表命名、`00123`／`=1+1`、缺字型、缺 Pandoc、大小限制、不讀外部資源、不留暫存檔。
 - `tests/test_server.py`：只聽 127.0.0.1、只允許六條路徑、連接埠被佔用的提示、日誌不含檔名、可選 LAN 模式。
 - `tests/e2e_browser.cjs`：瀏覽器內走完六條路徑（需要 Node.js ＋ Playwright）；電腦 1280×800 及手機 390×844（觸控）各跑一次，每個畫面檢查沒有水平捲動破版，並測試裝置預覽切換。`KARY_VIEWPORTS=390x844` 只跑指定視窗。
-- `tests/test_cloud.py`：雲端版 API（六條路徑、4.5 MB 上限、雲端提示、跨站請求）。`KARY_SERVER=cloud node tests/e2e_browser.cjs` 以雲端版跑同一套 e2e。
+- `tests/test_cloud.py`：雲端版 API（六條路徑、4.5 MB 上限、雲端提示、跨站請求）。`KARY_SERVER=cloud node tests/e2e_browser.cjs` 以雲端版跑同一套 e2e；`KARY_SERVER=vercel` 則模擬 Vercel Root Directory 為 `kary-md-converter` 的情況（`app.py` 加 `VERCEL=1`，完整引擎）。
+- e2e 亦涵蓋：「貼上 Markdown」→ PDF／Word／Excel、大寫 `.MD`、`.txt` 提示、無表格黃色提示、品牌名稱，以及選檔器 `accept` 含 `text/markdown`、`text/plain`。
 - `tests/test_skill.py`：Skill 的 `SKILL.md`（≤ 500 行、frontmatter 欄位符合 Agent Skills 規格）、zip 結構，以及 `scripts/convert.py` 用 repo 引擎及精簡引擎各跑六條路徑。
 - `tests/offline_check.sh`：在只有 loopback 的網絡命名空間（Linux）內啟動工具及瀏覽器，再跑 E2E。
 - 測試檔：`tests/fixtures/`（全部為非機密的自製內容），可直接拖入工具試用。

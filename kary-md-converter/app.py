@@ -1,4 +1,4 @@
-"""KARY Markdown 轉檔工具：本機伺服器。
+"""DocuMD 文件雙向轉檔（前稱 KARY Markdown 轉檔工具）：本機伺服器。
 
 預設只監聽 127.0.0.1:8765（同一部電腦），瀏覽器開 http://localhost:8765。
 檔案由瀏覽器直接交給本機程式，在記憶體內轉換；日誌不記錄檔名或內容。
@@ -30,8 +30,8 @@ from urllib.parse import unquote
 
 from errors import ConversionError
 
-APP_NAME = "KARY Markdown 轉檔工具"
-VERSION = "2.0.0"
+APP_NAME = "DocuMD 文件雙向轉檔"
+VERSION = "2.1.0"
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 FONTS = ROOT / "fonts"
@@ -169,8 +169,10 @@ class Handler(BaseHTTPRequestHandler):
         return self._host() in self.allowed_hosts
 
     def _origin_ok(self, origin: str) -> bool:
-        if self.cloud:   # 雲端：https://<白名單主機>
-            return origin.startswith("https://") and origin[8:] in vercel_hosts()
+        if self.cloud:   # 雲端：https://<白名單主機>（http 只限 localhost，供本機模擬 Vercel 測試）
+            scheme, _, host = origin.partition("://")
+            name = host.split(":", 1)[0]          # 與 Host 檢查一致：只比較主機名稱
+            return name in vercel_hosts() and (scheme == "https" or (scheme == "http" and name in ("localhost", "127.0.0.1")))
         return origin == f"http://{self._host()}"
 
     def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store") -> None:
