@@ -361,7 +361,7 @@ wheels = [
 ]
 
 [[package]]
-name = "kary-md-converter-cloud"
+name = "documd-cloud"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
