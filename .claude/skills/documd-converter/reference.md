@@ -45,7 +45,7 @@
 
 | | repo 引擎 | 精簡引擎（lite） |
 |---|---|---|
-| 何時用 | 技能放在 DocuMD repo 內（Claude Code），且 repo 的依賴已安裝（`.venv`） | Claude.ai 對話／Project 沙盒，或 repo 引擎不可用 |
+| 何時用 | 技能放在本 repo（含 `documd/` 資料夾）內（Claude Code），且 repo 的依賴已安裝（`.venv`） | Claude.ai 對話／Project 沙盒，或 repo 引擎不可用 |
 | 來源 → MD | Microsoft MarkItDown | pdfplumber、python-docx、openpyxl |
 | MD → 其他 | Pandoc 解析 + reportlab／Pandoc／openpyxl | 內建 Markdown 解析（GFM 常用語法）+ reportlab／python-docx／openpyxl |
 | 規則 | 相同：六條路徑、OCR 提示、無表格不生成、儲存格一律文字、工作表命名 | 相同 |

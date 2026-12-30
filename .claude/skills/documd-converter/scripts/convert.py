@@ -8,7 +8,7 @@
   MD → --to pdf | docx | xlsx（必須指定）
 
 引擎：
-  repo  沿用 documd 的核心引擎（MarkItDown + Pandoc），在 repo 內用 Claude Code 時自動採用
+  repo  沿用 repo 內 documd/ 的核心引擎（MarkItDown + Pandoc），在 repo 內用 Claude Code 時自動採用
   lite  scripts/documd_lite.py（pdfplumber、python-docx、openpyxl、reportlab），Claude.ai 沙盒用
   auto  先試 repo，失敗才用 lite（預設）
 
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                         cmd += ["--out", a.out]
                     return subprocess.call(cmd)
                 if a.engine == "repo":
-                    raise Fail("MISSING_DEPENDENCY", f"repo 引擎未能載入（{getattr(exc, 'message', exc)}）。請先執行 documd 的啟動檔安裝依賴，或改用 --engine lite。")
+                    raise Fail("MISSING_DEPENDENCY", f"repo 引擎未能載入（{getattr(exc, 'message', exc)}）。請先執行 documd 資料夾的啟動檔安裝依賴，或改用 --engine lite。")
         elif a.engine == "repo":
             raise Fail("MISSING_DEPENDENCY", "找不到 documd 資料夾；可設定 DOCUMD_ENGINE_DIR，或改用 --engine lite。")
         if out is None:

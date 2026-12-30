@@ -48,7 +48,7 @@ allowed-tools: Read Glob Grep
    ```
 
    - 檔名有空格或中文時，路徑一定要加引號。
-   - `--engine auto`（預設）：在 documd-converter repo 內會用 repo 的核心引擎（MarkItDown + Pandoc）；其他環境用隨附精簡引擎。不用手動選。
+   - `--engine auto`（預設）：在本 repo（含 `documd/` 資料夾）內會用 repo 的核心引擎（MarkItDown + Pandoc）；其他環境用隨附精簡引擎。不用手動選。
    - 缺套件時腳本會顯示 `pip install …`。可以安裝就安裝後重跑；沙盒沒有網絡就照實告訴用戶缺哪個套件，不要改用其他方法轉換。
 5. **讀結果**：腳本最後一行是 JSON。按結束碼處理：
 
