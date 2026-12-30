@@ -1,6 +1,6 @@
-# Vercel 雲端版（kary_cloud）設定。本機版的依賴在 kary-md-converter/requirements.txt，與此無關。
+# Vercel 雲端版（documd_cloud）設定。本機版的依賴在 documd/requirements.txt，與此無關。
 [project]
-name = "kary-md-converter-cloud"
+name = "documd-cloud"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,4 +12,4 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "kary_cloud.app:app"
+entrypoint = "documd_cloud.app:app"

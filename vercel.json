@@ -5,9 +5,9 @@
     "hkg1"
   ],
   "functions": {
-    "kary_cloud/app.py": {
+    "documd_cloud/app.py": {
       "maxDuration": 60,
-      "excludeFiles": "{kary-md-converter/tests/**,kary-md-converter/fonts/**,kary-md-converter/dist/**,kary-md-converter/assets/**,kary-md-converter/tools/**,**/__pycache__/**}"
+      "excludeFiles": "{documd/tests/**,documd/fonts/**,documd/dist/**,documd/assets/**,documd/tools/**,**/__pycache__/**}"
     }
   }
 }
